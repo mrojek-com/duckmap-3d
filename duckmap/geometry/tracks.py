@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 from typing import Dict, List, Tuple, Optional, Any
 
-from epipolar_world.schemas import CameraPose, PairMatch
-from epipolar_world.calibration import undistort_points_brown_conrady, project_points
+from duckmap.geometry.schemas import CameraPose, PairMatch
+from duckmap.geometry.calibration import undistort_points_brown_conrady, project_points
 
 
 class UnionFind:

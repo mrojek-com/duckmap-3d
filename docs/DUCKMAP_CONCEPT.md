@@ -1,7 +1,7 @@
 # 🦆 DuckMap 3D — MicroDuck × EpipolarWorld3D Concept & Adversarial Challenge
 
 > **Date:** December 1, 2026  
-> **System Fusion:** **MicroDuck Sovereign Edge** × [EpipolarWorld3D](../CONCEPT.md)  
+> **System Fusion:** **MicroDuck Sovereign Edge** × **Built-In Epipolar Geometry Core (`duckmap/geometry/`)**  
 > **Target Hardware:** 15-DOF MicroDuck (14× Dynamixel XL330-M288-T, IMU, VL53L5CX 8×8 ToF, Ankle Roller-Skate Wheels, Head NFC) + Mac Mini M6 (32 GB Unified Memory)  
 > **Core Scope:** Mode 1 (Duck-Orbit 3D Scanner) · Mode 2 (Visual GPS / Self-Localization) · Mode 3 (Spatial Memory) · Mode 5 (3D Diff-World Privacy Sentinel)
 

@@ -5,7 +5,7 @@ import numpy as np
 from typing import Dict, List, Tuple, Any, Optional
 
 # Import schemas from the specified module path
-from epipolar_world.schemas import CameraIntrinsics, CameraPose, PairMatch
+from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, PairMatch
 
 
 def reconstruct_dense_point_cloud(
@@ -65,7 +65,7 @@ def reconstruct_dense_point_cloud(
     stereo_stats = []
 
     # Import the rectification function from the sibling module as required by logic
-    from epipolar_world.rectification import epipolar_rectify_pair
+    from duckmap.geometry.rectification import epipolar_rectify_pair
 
     for pair in selected_pairs:
         p1, p2 = cameras[pair.i], cameras[pair.j]

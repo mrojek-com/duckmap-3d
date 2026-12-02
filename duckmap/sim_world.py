@@ -19,8 +19,8 @@ import cv2
 import mujoco
 import numpy as np
 
-from epipolar_world.calibration import undistort_points_brown_conrady
-from epipolar_world.schemas import CameraIntrinsics
+from duckmap.geometry.calibration import undistort_points_brown_conrady
+from duckmap.geometry.schemas import CameraIntrinsics
 from duckmap.duckpad import (
     DUCKPAD_DEPTH_M,
     DUCKPAD_WIDTH_M,

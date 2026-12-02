@@ -27,7 +27,7 @@ from duckmap.spatial_sentinel import (
     query_spatial_memory,
     run_patrol_gps_memory_and_diff,
 )
-from epipolar_world.server import app
+from duckmap.server import app
 
 ROOT = Path(__file__).resolve().parent.parent
 DUCK_OUT = ROOT / "outputs" / "duckmap"

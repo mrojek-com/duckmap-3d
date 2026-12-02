@@ -5,7 +5,7 @@ import trimesh
 from PIL import Image
 import io
 from typing import List, Tuple, Optional
-from epipolar_world.schemas import ArchitecturalPlane, CameraPose
+from duckmap.geometry.schemas import ArchitecturalPlane, CameraPose
 
 
 def export_ply(filepath: str, points_xyz: np.ndarray, colors_rgb: np.ndarray) -> str:

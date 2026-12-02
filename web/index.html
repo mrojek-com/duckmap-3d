@@ -3,9 +3,96 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EpipolarWorld3D — StreetView Photogrammetry Studio</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23090d14'/><polygon points='16,4 28,26 4,26' fill='none' stroke='%2338bdf8' stroke-width='2.5'/></svg>">
+    <title>DuckMap 3D — Autonomous MicroDuck Desk Scanner &amp; Sovereign Spatial Studio</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23090d14'/><circle cx='16' cy='16' r='10' fill='%23f59e0b'/><polygon points='24,14 30,16 24,18' fill='%23f97316'/></svg>">
     <link rel="stylesheet" href="styles.css">
+    <style>
+        .duck-layout { display: grid; grid-template-columns: 1fr 370px; height: 100%; min-height: 0; }
+        #duck-viewport { position: relative; width: 100%; height: 100%; background: #070a10; overflow: hidden; }
+        #duck-viewport canvas { display: block; width: 100%; height: 100%; }
+        .duck-sidebar {
+            background: #0d1320;
+            border-left: 1px solid var(--border-glass);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            padding: 16px;
+            gap: 14px;
+        }
+        .badge-sovereign {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 10px; border-radius: 999px;
+            background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45);
+            color: #6ee7b7; font-family: var(--font-mono); font-size: 0.7rem;
+        }
+        .panel-card {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid var(--border-glass);
+            border-radius: 8px;
+            padding: 12px 14px;
+        }
+        .panel-card h3 {
+            font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em;
+            color: var(--accent-cyan); margin-bottom: 10px;
+        }
+        .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .metric-box {
+            background: rgba(7, 10, 16, 0.75); border: 1px solid rgba(56, 189, 248, 0.15);
+            border-radius: 6px; padding: 8px;
+        }
+        .metric-box .k { font-size: 0.66rem; color: var(--text-dim); text-transform: uppercase; }
+        .metric-box .v { font-family: var(--font-mono); font-size: 0.92rem; color: var(--accent-cyan); font-weight: 600; margin-top: 2px; }
+        .metric-box .v.ok { color: #34d399; }
+        .metric-box .v.amber { color: #fbbf24; }
+        .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .pill-btn {
+            background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);
+            color: var(--text-main); border-radius: 999px; padding: 4px 10px; font-size: 0.72rem;
+        }
+        .pill-btn:hover { background: rgba(56, 189, 248, 0.22); border-color: var(--accent-cyan); }
+        .event-item {
+            padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 0.76rem;
+            border-left: 3px solid var(--accent-cyan); background: rgba(30, 41, 59, 0.6);
+        }
+        .event-item.MOVED { border-left-color: #f59e0b; }
+        .event-item.ADDED { border-left-color: #10b981; }
+        .event-item.REMOVED { border-left-color: #ef4444; }
+        .event-tag {
+            font-family: var(--font-mono); font-size: 0.66rem; font-weight: 600;
+            padding: 1px 6px; border-radius: 4px; margin-right: 6px;
+        }
+        .MOVED .event-tag { background: rgba(245,158,11,0.2); color: #fcd34d; }
+        .ADDED .event-tag { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+        .REMOVED .event-tag { background: rgba(239,68,68,0.2); color: #fca5a5; }
+        .preview-frame {
+            width: 100%; border-radius: 6px; border: 1px solid var(--border-glass);
+            margin-top: 8px; display: none; background: #05070a;
+        }
+        .preview-frame.loaded { display: block; }
+        .btn-disabled { opacity: 0.45; pointer-events: none; }
+        .status-toast {
+            margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 0.74rem;
+            background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45);
+            color: #fca5a5; display: none;
+        }
+        .mode-panel { display: none; flex-direction: column; gap: 12px; }
+        .mode-panel.active { display: flex; }
+        .gps-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 6px 8px; border-radius: 5px; background: rgba(30,41,59,0.55);
+            margin-bottom: 5px; font-family: var(--font-mono); font-size: 0.72rem; cursor: pointer;
+            border: 1px solid transparent;
+        }
+        .gps-row:hover, .gps-row.active { border-color: var(--accent-amber); background: rgba(245,158,11,0.12); }
+        #duck-hud-overlay {
+            position: absolute; top: 14px; left: 14px; z-index: 20;
+            background: var(--bg-panel); backdrop-filter: blur(10px);
+            border: 1px solid var(--border-glass); border-radius: 8px; padding: 10px 14px;
+            font-family: var(--font-mono); font-size: 0.74rem; pointer-events: auto;
+        }
+        .search-bar { display: flex; gap: 6px; }
+        .search-bar input { flex: 1; }
+    </style>
     <script type="importmap">
         {
             "imports": {
@@ -16,159 +103,162 @@
     </script>
 </head>
 <body>
-
-    <!-- TOP HEADER BAR -->
     <header id="studio-header">
         <div class="brand-container">
-            <h1 class="brand-title">EPIPOLAR WORLD 3D</h1>
-            <p class="brand-subtitle">Epipolar SfM · Distortion Removal · StreetView 3D</p>
+            <h1 class="brand-title">🦆 DUCKMAP 3D STUDIO</h1>
+            <p class="brand-subtitle">DuckPad Desk 3D Scanner · Visual GPS · Spatial Memory · 3D Diff-World</p>
         </div>
 
         <div class="toolbar-actions">
-            <select id="scene-select" aria-label="Select Dataset">
-                <option value="">Loading scenes...</option>
-            </select>
-            <button id="btn-reconstruct" class="btn-primary">Reconstruct Selected</button>
-            <button id="btn-upload" class="btn-secondary">+ Upload Multi-Angle Photos</button>
+            <span class="badge-sovereign">● 100% LOCAL SOVEREIGN LAN</span>
         </div>
 
         <nav id="mode-tabs">
-            <button class="tab-btn active" data-tab="world">3D World &amp; StreetView</button>
-            <button class="tab-btn" data-tab="epipolar">Epipolar Geometry</button>
-            <button class="tab-btn" data-tab="rectified">Undistort &amp; Facades</button>
-            <a href="/duckmap.html" class="tab-btn" style="display:flex;align-items:center;text-decoration:none;color:#f59e0b;font-weight:600;">🦆 DuckMap 3D</a>
+            <button class="tab-btn active" data-mode="orbit">1. Duck-Orbit 3D Scan</button>
+            <button class="tab-btn" data-mode="gps">2. Duck GPS</button>
+            <button class="tab-btn" data-mode="memory">3. Spatial Memory</button>
+            <button class="tab-btn" data-mode="diff">5. 3D Diff-World</button>
         </nav>
     </header>
 
-    <!-- ERROR / STATUS BANNER -->
-    <div id="status-banner" role="alert" aria-live="polite"></div>
-
-    <!-- MAIN WORKSPACE -->
     <main id="workspace">
+        <div class="duck-layout">
+            <div id="duck-viewport">
+                <div id="duck-hud-overlay">
+                    <div style="color:var(--accent-amber);font-weight:600;margin-bottom:4px;" id="hud-mode-title">MODE 1 · DUCK-ORBIT 3D SCANNER</div>
+                    <div id="hud-mode-sub" style="color:var(--text-dim);">Loading DuckPad metric world...</div>
+                    <div style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="chk-duck-anim" checked> Animate MicroDuck</label>
+                        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="chk-mesh-solid" checked> Watertight Mesh</label>
+                        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="chk-cloud" checked> Dense Cloud</label>
+                        <select id="sel-duck-model" style="padding:2px 6px;font-size:0.7rem;">
+                            <option value="cad_glb">🦆 MicroDuck CAD (59 STLs)</option>
+                            <option value="raw_stl">🖨 MicroDuck Raw .STL</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
 
-        <!-- TAB 1: 3D WORLD VIEWPORT -->
-        <section id="tab-world" class="tab-content active">
-            <div id="viewport-3d">
-                <!-- WebGL Canvas injected here by app.js -->
-
-                <!-- StreetView Pose-Warp Overlay Layer -->
-                <div id="streetview-overlay">
-                    <img src="" alt="StreetView Undistorted Projection" id="sv-image-render">
-                    <div id="sv-hud-badge">
-                        <span id="sv-camera-label">Camera</span>
-                        <button id="btn-prev-sv" class="btn-small" title="Previous Camera">◀ Prev</button>
-                        <button id="btn-next-sv" class="btn-small" title="Next Camera">Next ▶</button>
-                        <button id="btn-exit-sv">Exit StreetView (Esc)</button>
+            <aside class="duck-sidebar">
+                <!-- MODE 1 PANEL -->
+                <div id="panel-orbit" class="mode-panel active">
+                    <div class="panel-card">
+                        <h3>Mode 1 · Duck-Orbit 3D Scanner</h3>
+                        <p style="font-size:0.76rem;color:var(--text-dim);margin-bottom:10px;">
+                            Autonomous 12-stop dual-elevation Stop-Bob-Snap 360° orbit (24 Pi Cam 3 views) grounded to the 600×440 mm DuckPad mat.
+                        </p>
+                        <div class="metric-grid">
+                            <div class="metric-box"><div class="k">Watertight STL</div><div class="v ok" id="m1-watertight">--</div></div>
+                            <div class="metric-box"><div class="k">Flat Base Y</div><div class="v ok" id="m1-basey">--</div></div>
+                            <div class="metric-box"><div class="k">Extents (mm)</div><div class="v" id="m1-extents">--</div></div>
+                            <div class="metric-box"><div class="k">Reproj RMSE</div><div class="v" id="m1-rmse">--</div></div>
+                            <div class="metric-box"><div class="k">Cam Pos Err</div><div class="v amber" id="m1-camerr">--</div></div>
+                            <div class="metric-box"><div class="k">Cliff Violations</div><div class="v ok" id="m1-geo">--</div></div>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                            <a id="dl-stl" href="/outputs/duckmap/orbit_scan/duck_scan.stl" download class="btn-primary btn-disabled" style="text-align:center;text-decoration:none;">⬇ Watertight .STL</a>
+                            <a id="dl-glb" href="/outputs/duckmap/orbit_scan/duck_scan.glb" download class="btn-secondary btn-disabled" style="text-align:center;text-decoration:none;">⬇ Textured .GLB</a>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+                            <a href="/outputs/duckmap/assets/duckpad_mat.png" download="duckpad_600x440mm.png" class="btn-small" style="text-align:center;text-decoration:none;">🖨 Print DuckPad Mat</a>
+                            <button id="btn-rerun-orbit" class="btn-small">↻ Re-Scan Orbit</button>
+                        </div>
+                        <div style="margin-top:8px;">
+                            <input type="file" id="input-real-photos" accept="image/jpeg,image/png" multiple hidden>
+                            <button id="btn-upload-real" class="btn-secondary btn-full" title="Upload 4+ real photos of an object on a printed DuckPad mat">📷 Upload Real Desk Photos (4+ JPG/PNG)</button>
+                        </div>
+                        <div id="orbit-error-toast" class="status-toast"></div>
+                    </div>
+                    <div class="panel-card">
+                        <h3>Live MicroDuck Camera View</h3>
+                        <img id="orbit-cam-preview" class="preview-frame" alt="MicroDuck Orbit Frame">
                     </div>
                 </div>
 
-                <!-- Telemetry HUD (Top Left) -->
-                <div id="telemetry-hud">
-                    <div class="hud-title" id="m-scene-name">Epipolar Telemetry</div>
-                    <div class="hud-row"><span>Cameras Registered:</span> <span id="m-cams">0</span></div>
-                    <div class="hud-row"><span>Sparse Tracks:</span> <span id="m-sparse">0</span></div>
-                    <div class="hud-row"><span>Dense 3D Points:</span> <span id="m-dense">0</span></div>
-                    <hr>
-                    <div class="hud-row"><span>Reproj RMSE (px):</span> <span id="m-reproj">0.000</span></div>
-                    <div class="hud-row"><span>Sampson Error (px):</span> <span id="m-sampson">0.000</span></div>
-                    <div class="hud-row"><span>Facade Wedge Angle:</span> <span id="m-dihedral">N/A</span></div>
-                </div>
-
-                <!-- Layer Controls (Top Right) -->
-                <aside id="layer-controls">
-                    <div class="control-group">
-                        <label><input type="checkbox" id="chk-dense" checked> Dense Cloud</label>
-                        <label><input type="checkbox" id="chk-sparse" checked> Sparse Tracks</label>
-                        <label><input type="checkbox" id="chk-facades" checked> Facade Meshes</label>
-                        <label><input type="checkbox" id="chk-frustums" checked> Camera Frustums</label>
-                        <label><input type="checkbox" id="chk-grid" checked> Ground Grid</label>
-                    </div>
-                    <div class="control-group">
-                        <label for="rng-ptsize">Point Size (<span id="val-ptsize">0.08</span>)</label>
-                        <input type="range" id="rng-ptsize" min="0.02" max="0.50" step="0.01" value="0.08">
-                    </div>
-                    <div class="control-group">
-                        <label for="rng-sv-opacity">StreetView Blend (<span id="val-sv-opacity">55%</span>)</label>
-                        <input type="range" id="rng-sv-opacity" min="0" max="1" step="0.05" value="0.55">
-                    </div>
-                    <div class="control-group action-btns">
-                        <button id="btn-reset-cam" class="btn-secondary btn-full">Reset Camera</button>
-                        <div class="export-row">
-                            <button id="link-ply" class="btn-small">Download PLY</button>
-                            <button id="link-glb" class="btn-small">Download GLB</button>
+                <!-- MODE 2 PANEL -->
+                <div id="panel-gps" class="mode-panel">
+                    <div class="panel-card">
+                        <h3>Mode 2 · Duck GPS (Visual Relocalization)</h3>
+                        <p style="font-size:0.76rem;color:var(--text-dim);margin-bottom:10px;">
+                            Single-frame RootSIFT + DuckPad ArUco PnP localization into the frozen desk map with hard cliff geofence &amp; dock homing.
+                        </p>
+                        <div class="metric-grid">
+                            <div class="metric-box"><div class="k">Localized</div><div class="v ok" id="m2-loc">--</div></div>
+                            <div class="metric-box"><div class="k">Mean Pos Err</div><div class="v ok" id="m2-err">--</div></div>
+                            <div class="metric-box"><div class="k">Solve Latency</div><div class="v amber" id="m2-lat">--</div></div>
+                            <div class="metric-box"><div class="k">Cliff Violations</div><div class="v ok" id="m2-geo">--</div></div>
                         </div>
                     </div>
-                </aside>
-
-                <!-- Camera Filmstrip (Bottom) -->
-                <div id="camera-filmstrip" aria-label="Camera Angles Filmstrip">
-                    <!-- Thumbnails injected via JS -->
-                </div>
-            </div>
-        </section>
-
-        <!-- TAB 2: EPIPOLAR GEOMETRY -->
-        <section id="tab-epipolar" class="tab-content">
-            <div class="epipolar-layout">
-                <aside id="epipolar-list">
-                    <h3>Verified Epipolar Pairs</h3>
-                    <ul id="pair-registry-items"></ul>
-                </aside>
-                <main class="epipolar-viewer">
-                    <img id="epipolar-img" alt="Epipolar Line Analysis">
-                    <div id="epipolar-meta">
-                        <h4>Fundamental Matrix &amp; Epipolar Line Analysis</h4>
-                        <p id="epipolar-status">Select a pair to inspect epipolar lines, inlier tracks, and Sampson error.</p>
+                    <div class="panel-card">
+                        <h3>Random Drop Tests (Click to Inspect)</h3>
+                        <div id="gps-trial-list"></div>
+                        <img id="gps-cam-preview" class="preview-frame" alt="Duck GPS Drop View">
                     </div>
-                </main>
-            </div>
-        </section>
-
-        <!-- TAB 3: RECTIFIED & FACADES -->
-        <section id="tab-rectified" class="tab-content">
-            <div class="rectified-container">
-                <div class="rect-section">
-                    <h3>Radial Lens Distortion Removal (Brown-Conrady)</h3>
-                    <div id="distortion-gallery" class="gallery-grid"></div>
                 </div>
-                <div class="rect-section">
-                    <h3>Perspective-Free Orthographic Facades</h3>
-                    <div id="facade-gallery" class="gallery-grid"></div>
-                </div>
-            </div>
-        </section>
 
+                <!-- MODE 3 PANEL -->
+                <div id="panel-memory" class="mode-panel">
+                    <div class="panel-card">
+                        <h3>Mode 3 · Spatial Memory ("Where Are My Keys?")</h3>
+                        <p style="font-size:0.76rem;color:var(--text-dim);margin-bottom:8px;">
+                            Triggered automatically on Mac Screen-Lock. 100% LAN-only 3D semantic index.
+                        </p>
+                        <div class="search-bar">
+                            <input type="text" id="mem-query" placeholder="Where are my keys?" value="Where are my keys?">
+                            <button id="btn-mem-search" class="btn-primary">Ask</button>
+                        </div>
+                        <div class="pill-row">
+                            <button class="pill-btn" data-q="Where are my keys?">🔑 Keys</button>
+                            <button class="pill-btn" data-q="Find my coffee mug">☕ Coffee Mug</button>
+                            <button class="pill-btn" data-q="Where is the parcel box?">📦 Parcel</button>
+                            <button class="pill-btn" data-q="Find 3D part">⚙️ 3D Part</button>
+                        </div>
+                        <div id="mem-answer" style="margin-top:10px;padding:10px;border-radius:6px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);font-size:0.78rem;line-height:1.45;">
+                            Query Spatial Memory above...
+                        </div>
+                        <img id="mem-cam-preview" class="preview-frame" alt="Spatial Memory Best StreetView Frame">
+                    </div>
+                    <div class="panel-card">
+                        <h3>Indexed Desk Objects (Latest Patrol)</h3>
+                        <div id="mem-obj-list"></div>
+                    </div>
+                </div>
+
+                <!-- MODE 5 PANEL -->
+                <div id="panel-diff" class="mode-panel">
+                    <div class="panel-card">
+                        <h3>Mode 5 · 3D Diff-World Privacy Sentinel</h3>
+                        <p style="font-size:0.76rem;color:var(--text-dim);margin-bottom:10px;">
+                            Compares Baseline Patrol vs. Post-Lock Patrol inside the frozen DuckPad coordinate frame (zero cloud upload, shadow-invariant).
+                        </p>
+                        <div class="metric-grid">
+                            <div class="metric-box"><div class="k">3D Changes</div><div class="v amber" id="m5-events">--</div></div>
+                            <div class="metric-box"><div class="k">Static Unchanged</div><div class="v ok" id="m5-static">--</div></div>
+                        </div>
+                        <div style="display:flex;gap:6px;margin-top:10px;">
+                            <button id="btn-diff-view-diff" class="btn-primary" style="flex:1;padding:6px;">3D Diff Overlay</button>
+                            <button id="btn-diff-view-base" class="btn-secondary" style="flex:1;padding:6px;">Baseline</button>
+                            <button id="btn-diff-view-sent" class="btn-secondary" style="flex:1;padding:6px;">After Lock</button>
+                        </div>
+                    </div>
+                    <div class="panel-card">
+                        <h3>Detected 3D Geometric Changes</h3>
+                        <div id="diff-event-list"></div>
+                        <button id="btn-rerun-patrol" class="btn-secondary btn-full" style="margin-top:8px;">↻ Re-Run Idle Patrol</button>
+                        <div id="patrol-error-toast" class="status-toast"></div>
+                    </div>
+                </div>
+            </aside>
+        </div>
     </main>
 
-    <!-- UPLOAD MODAL -->
-    <div id="upload-modal" class="modal-overlay">
-        <div class="modal-content">
-            <h2>New Multi-Angle Reconstruction</h2>
-            <input type="text" id="upload-name" placeholder="Project Name (e.g., Flatiron_Walk_01)">
-
-            <div id="drop-zone" tabindex="0" role="button" aria-label="Drop or select images">
-                <p>Drag &amp; Drop 2+ Multi-Angle Photos or Click to Browse</p>
-                <p class="drop-hint">Supports JPG, JPEG, PNG (max 25 MB each)</p>
-                <input type="file" id="file-input" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png">
-            </div>
-
-            <ul id="file-list"></ul>
-
-            <div class="modal-footer">
-                <button id="btn-close-modal" class="btn-secondary">Cancel</button>
-                <button id="btn-run-upload" class="btn-primary">Start Reconstruction</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- LOADING OVERLAY -->
     <div id="loading-overlay" class="modal-overlay">
         <div class="loader-container">
             <div class="spinner"></div>
-            <h2 id="loading-text">Initializing Engine...</h2>
+            <h2 id="loading-text">Loading DuckMap 3D...</h2>
         </div>
     </div>
 
-    <script type="module" src="app.js"></script>
+    <script type="module" src="duckmap.js"></script>
 </body>
 </html>

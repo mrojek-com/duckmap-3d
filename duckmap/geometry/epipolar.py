@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 from typing import Optional, Tuple, List
 
-from epipolar_world.schemas import PairMatch
+from duckmap.geometry.schemas import PairMatch
 
 
 def compute_sampson_error(F: np.ndarray, pts1: np.ndarray, pts2: np.ndarray) -> np.ndarray:

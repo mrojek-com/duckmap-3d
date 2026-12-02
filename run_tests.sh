@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outside Judge Deterministic Verification Harness for DuckMap 3D & EpipolarWorld3D
+# Outside Judge Deterministic Verification Harness for DuckMap 3D
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,21 +12,17 @@ else
 fi
 
 echo "============================================================"
-echo "  OUTSIDE JUDGE: DuckMap 3D & EpipolarWorld3D Verification"
+echo "  OUTSIDE JUDGE: DuckMap 3D Verification Harness"
 echo "============================================================"
 
 echo "[1/4] Python bytecode compilation check ($PY)..."
-"$PY" -m compileall -q "$ROOT_DIR/epipolar_world" "$ROOT_DIR/duckmap" "$ROOT_DIR/tests"
+"$PY" -m compileall -q "$ROOT_DIR/duckmap" "$ROOT_DIR/tests"
 echo "  PASS: All Python modules compile cleanly."
 
 echo "[2/4] JavaScript syntax check (node --check)..."
 if command -v node >/dev/null 2>&1; then
-  for jsf in "$ROOT_DIR/web/app.js" "$ROOT_DIR/web/duckmap.js"; do
-    if [ -f "$jsf" ]; then
-      node --check "$jsf"
-      echo "  PASS: $(basename "$jsf") syntax valid."
-    fi
-  done
+  node --check "$ROOT_DIR/web/duckmap.js"
+  echo "  PASS: duckmap.js syntax valid."
 else
   echo "  SKIP: node not found in PATH."
 fi

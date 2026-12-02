@@ -3,15 +3,15 @@
 import cv2
 import numpy as np
 
-from epipolar_world.schemas import CameraIntrinsics, CameraPose, Track3D
-from epipolar_world.calibration import project_points
-from epipolar_world.epipolar import (
+from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, Track3D
+from duckmap.geometry.calibration import project_points
+from duckmap.geometry.epipolar import (
     verify_epipolar_pair,
     recover_relative_pose,
     compute_sampson_error,
 )
-from epipolar_world.bundle_adjustment import run_bundle_adjustment
-from epipolar_world.alignment import (
+from duckmap.geometry.bundle_adjustment import run_bundle_adjustment
+from duckmap.geometry.alignment import (
     align_world_to_gravity_and_scale,
     rotation_angle_error_deg,
 )

@@ -1,8 +1,8 @@
 import cv2
 import numpy as np
 from typing import List, Tuple, Dict, Optional
-from epipolar_world.epipolar import verify_epipolar_pair
-from epipolar_world.schemas import CameraIntrinsics, PairMatch
+from duckmap.geometry.epipolar import verify_epipolar_pair
+from duckmap.geometry.schemas import CameraIntrinsics, PairMatch
 
 def extract_rootsift(image_bgr: np.ndarray, max_features: int = 4000) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Extracts SIFT features and corresponding RGB colors."""

@@ -28,9 +28,9 @@ import numpy as np
 from scipy.ndimage import label as nd_label
 from scipy.spatial import cKDTree
 
-from epipolar_world.calibration import undistort_image
-from epipolar_world.dense_stereo import reconstruct_dense_point_cloud
-from epipolar_world.schemas import CameraPose, PairMatch
+from duckmap.geometry.calibration import undistort_image
+from duckmap.geometry.dense_stereo import reconstruct_dense_point_cloud
+from duckmap.geometry.schemas import CameraPose, PairMatch
 
 from duckmap.duckpad import DUCKPAD_DEPTH_M, DUCKPAD_WIDTH_M
 from duckmap.sfm_core import run_locked_k_metric_sfm

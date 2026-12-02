@@ -2,7 +2,7 @@ Apache License
 Version 2.0, January 2004
 http://www.apache.org/licenses/
 
-Copyright 2026 DuckMap 3D & EpipolarWorld3D Contributors
+Copyright 2026 DuckMap 3D Contributors
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -17,20 +17,16 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 -------------------------------------------------------------------------------
-THIRD-PARTY & DATASET ATTRIBUTION NOTICE
+CLEAN-ROOM ZERO-REDISTRIBUTION NOTICE
 -------------------------------------------------------------------------------
-1. Clean-Room Zero-Redistribution of Robot CAD/STL Assets:
-   This repository does NOT bundle or redistribute third-party MicroDuck /
-   XGO-Duck STL/CAD meshes (`microduck_cad_articulated.glb`,
-   `microduck_3d_print.stl`). When those optional local files are absent,
-   DuckMap 3D Studio renders an original built-in procedural robot proxy with
-   zero network errors. Users may optionally place their locally built
-   MicroDuck CAD/STL meshes (from Pollen Robotics `pollen-robotics/microduck`
-   or LuwuDynamics `LuwuDynamics/xgoduck_hardware` under their respective
-   upstream terms) into `outputs/duckmap/assets/`.
+This repository contains 100% original DuckMap 3D source code, epipolar
+geometry modules (`duckmap/geometry/`), Three.js studio UI (`web/`), and
+deterministic unit & simulation tests (`tests/`).
 
-2. Flatiron Building (NYC) Real-World Photogrammetry Benchmark Dataset:
-   The 12 street-level photographs in `datasets/flatiron_nyc/` are sourced from
-   Wikimedia Commons under Creative Commons CC BY-SA 3.0 / CC BY-SA 4.0
-   licenses. Full per-image Wikimedia Commons titles, source URLs, and license
-   identifiers are preserved in `datasets/flatiron_nyc/dataset.json`.
+It does NOT bundle or redistribute third-party MicroDuck / XGO-Duck CAD or STL
+meshes (`microduck_cad_articulated.glb`, `microduck_3d_print.stl`). When those
+optional local files are absent, DuckMap 3D Studio renders an original built-in
+procedural robot proxy with zero network errors. Users may optionally place
+their locally built MicroDuck CAD/STL meshes (from Pollen Robotics
+`pollen-robotics/microduck` or LuwuDynamics `LuwuDynamics/xgoduck_hardware`
+under their respective upstream terms) into `outputs/duckmap/assets/`.

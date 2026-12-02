@@ -18,14 +18,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from epipolar_world.alignment import umeyama_sim3
-from epipolar_world.bundle_adjustment import run_bundle_adjustment
-from epipolar_world.calibration import undistort_image
-from epipolar_world.dense_stereo import reconstruct_dense_point_cloud
-from epipolar_world.epipolar import recover_relative_pose, select_seed_pair
-from epipolar_world.features import build_view_graph
-from epipolar_world.schemas import CameraIntrinsics, CameraPose, PairMatch, Track3D
-from epipolar_world.tracks import (
+from duckmap.geometry.alignment import umeyama_sim3
+from duckmap.geometry.bundle_adjustment import run_bundle_adjustment
+from duckmap.geometry.calibration import undistort_image
+from duckmap.geometry.dense_stereo import reconstruct_dense_point_cloud
+from duckmap.geometry.epipolar import recover_relative_pose, select_seed_pair
+from duckmap.geometry.features import build_view_graph
+from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, PairMatch, Track3D
+from duckmap.geometry.tracks import (
     build_feature_tracks,
     compute_track_reprojection_errors,
     triangulate_multiview_dlt,

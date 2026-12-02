@@ -17,9 +17,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from epipolar_world.calibration import undistort_image
-from epipolar_world.features import extract_rootsift
-from epipolar_world.schemas import CameraIntrinsics, CameraPose, Track3D
+from duckmap.geometry.calibration import undistort_image
+from duckmap.geometry.features import extract_rootsift
+from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, Track3D
 from duckmap.duckpad import (
     detect_duckpad_aruco,
     get_marker_corners_3d_yup,

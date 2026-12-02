@@ -6,14 +6,14 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from epipolar_world.schemas import CameraIntrinsics
-from epipolar_world.calibration import (
+from duckmap.geometry.schemas import CameraIntrinsics
+from duckmap.geometry.calibration import (
     estimate_intrinsics_from_image,
     distort_points_brown_conrady,
     undistort_points_brown_conrady,
     undistort_image,
 )
-from epipolar_world.features import extract_rootsift, match_descriptors_mutual
+from duckmap.geometry.features import extract_rootsift, match_descriptors_mutual
 
 
 def test_t01_brown_conrady_roundtrip():

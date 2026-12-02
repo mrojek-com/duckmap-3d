@@ -23,9 +23,9 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-from epipolar_world.calibration import estimate_intrinsics_from_image
-from epipolar_world.exporter import export_ply
-from epipolar_world.schemas import CameraIntrinsics
+from duckmap.geometry.calibration import estimate_intrinsics_from_image
+from duckmap.geometry.exporter import export_ply
+from duckmap.geometry.schemas import CameraIntrinsics
 
 from duckmap.duckpad import is_inside_geofence
 from duckmap.sfm_core import run_locked_k_metric_sfm

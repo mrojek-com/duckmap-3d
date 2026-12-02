@@ -1,6 +1,6 @@
 import numpy as np
 from typing import Dict, List, Tuple
-from epipolar_world.schemas import CameraPose
+from duckmap.geometry.schemas import CameraPose
 
 
 def umeyama_sim3(src: np.ndarray, dst: np.ndarray) -> Tuple[float, np.ndarray, np.ndarray]:

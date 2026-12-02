@@ -6,8 +6,8 @@ from scipy.optimize import least_squares
 from scipy import sparse
 from typing import Dict, List, Optional, Tuple
 
-from epipolar_world.schemas import CameraIntrinsics, CameraPose, Track3D
-from epipolar_world.calibration import project_points as calib_project_points
+from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, Track3D
+from duckmap.geometry.calibration import project_points as calib_project_points
 
 
 def get_reproj_error(cam: CameraPose, xyz_vec: np.ndarray, obs_uv: np.ndarray) -> Tuple[float, float]:
