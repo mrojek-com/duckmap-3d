@@ -125,7 +125,12 @@ class DuckGPSLocalizer:
             intrinsics=intrinsics,
         )
 
-    def localize_frame(self, image_bgr: np.ndarray, is_already_undistorted: bool = False) -> LocalizationResult:
+    def localize_frame(
+        self,
+        image_bgr: np.ndarray,
+        is_already_undistorted: bool = False,
+        undistorted_intrinsics: Optional[CameraIntrinsics] = None,
+    ) -> LocalizationResult:
         """
         Relocalizes a single MicroDuck frame into the frozen DuckPad metric coordinate frame.
         Combines RootSIFT 2D-3D map correspondences + DuckPad ArUco corners in one PnP solve.
@@ -134,7 +139,7 @@ class DuckGPSLocalizer:
 
         if is_already_undistorted:
             u_img = image_bgr
-            u_intr = self.intrinsics
+            u_intr = undistorted_intrinsics if undistorted_intrinsics is not None else self.intrinsics
         else:
             u_img, u_intr = undistort_image(image_bgr, self.intrinsics)
 
@@ -154,7 +159,6 @@ class DuckGPSLocalizer:
                 img_pts.append(corners_2d[k])
 
         # 2. Natural RootSIFT 2D-3D correspondences against the saved DuckPad 3D map
-        sift_pairs_count = 0
         if len(self.map_descriptors) >= 20:
             # Fast 1200-feature extraction for < 80ms live localization
             q_pts, q_desc, _ = extract_rootsift(u_img, max_features=1200)
@@ -167,7 +171,6 @@ class DuckGPSLocalizer:
                     if m.distance < 0.78 * n.distance:
                         obj_pts.append(self.map_xyz[m.trainIdx])
                         img_pts.append(q_pts[m.queryIdx])
-                        sift_pairs_count += 1
 
         if len(obj_pts) < 6:
             dt_ms = (time.perf_counter() - t0) * 1000.0
@@ -201,6 +204,14 @@ class DuckGPSLocalizer:
         R, _ = cv2.Rodrigues(rvec)
         t = tvec.ravel().astype(np.float64)
         center = -R.T @ t
+
+        # Physical cheirality guard: camera must sit strictly above the Y=0 DuckPad surface
+        if not np.all(np.isfinite(center)) or float(center[1]) <= 0.005:
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            return LocalizationResult(
+                False, dt_ms, np.zeros(3), np.eye(3), np.zeros(3),
+                0.0, 0.0, 0.0, 999.0, 0, aruco_count, False, -999.0, 0.0, 0.0
+            )
 
         proj, _ = cv2.projectPoints(obj_arr[inl], rvec, tvec, K, zero_dist)
         errs = np.linalg.norm(proj.reshape(-1, 2) - img_arr[inl], axis=1)

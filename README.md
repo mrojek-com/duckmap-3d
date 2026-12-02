@@ -3,7 +3,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-emerald.svg)](pyproject.toml)
 [![WebGL / Three.js](https://img.shields.io/badge/WebGL-Three.js_Studio-amber.svg)](web/duckmap.html)
-[![Tests: 13/13 Passing](https://img.shields.io/badge/Tests-13%2F13_Passing-brightgreen.svg)](tests/)
+[![Tests: 17/17 Passing](https://img.shields.io/badge/Tests-17%2F17_Passing-brightgreen.svg)](tests/)
 
 **100% Local Sovereign Epipolar Photogrammetry, Desk-Top 3D Object Scanner, Visual GPS, Spatial Memory, and 3D Diff-World Sentinel** — uniting classical projective multi-view geometry (**EpipolarWorld3D**) with a bipedal **MicroDuck** companion robot on a printed **DuckPad** metric desk mat.
 
@@ -63,7 +63,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-### 2. Run the Full Verification Suite (13 Deterministic Tests)
+### 2. Run the Full Verification Suite (17 Deterministic Tests)
 
 This compiles all Python modules, checks all frontend JavaScript syntax with `node --check`, generates the DuckPad mat + Phase 0 simulation datasets, and verifies every mathematical threshold (T01–T09 + DuckMap Phase 0):
 
@@ -118,13 +118,14 @@ duckmap-3d/
 ├── duckmap/                 # MicroDuck Desk-Top 3D Scanner, GPS, Memory & Diff-World
 │   ├── duckpad.py           # Printable 600x440 mm ArUco + micro-texture DuckPad mat & geofence
 │   ├── sim_world.py         # Physically grounded Stop-Bob-Snap synthetic desk renderer
-│   ├── scanner.py           # Mode 1: Duck-Orbit 3D scanner -> watertight flat-bottom .STL/.GLB
+│   ├── sfm_core.py          # Shared locked-K SfM, 2-pass Sparse BA & ArUco Sim(3) grounding
+│   ├── scanner.py           # Mode 1: Duck-Orbit + sim-to-real GT-free `run_real_duck_scan()`
 │   ├── visual_gps.py        # Mode 2: Single-frame 6-DOF visual relocalization (< 25 ms)
 │   ├── spatial_sentinel.py  # Mode 3 (Spatial Memory) & Mode 5 (Frozen-Gauge 3D Diff-World)
 │   └── api.py               # FastAPI /api/duckmap/* sovereign local-only router
 ├── web/                     # Zero-build Three.js WebGL2 studios (index.html + duckmap.html)
 ├── datasets/                # Built-in Flatiron NYC (CC BY-SA) & Synthetic 25° benchmarks
-├── tests/                   # 13 zero-mock deterministic pytest gates (T01-T09 + DuckMap Phase 0)
+├── tests/                   # 17 zero-mock deterministic pytest gates (T01-T09 + DuckMap)
 ├── docs/                    # Concept blueprints & live WebGL verification screenshots
 ├── CONCEPT.md               # EpipolarWorld3D architectural specification & test matrix
 ├── pyproject.toml           # Python 3.12+ dependencies & pytest config

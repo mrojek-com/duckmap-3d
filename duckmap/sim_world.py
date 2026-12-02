@@ -50,13 +50,13 @@ class DeskObjectSpec:
 class DuckFrame:
     frame_id: int
     name: str
-    image_bgr: np.ndarray               # Rendered (optionally distorted) BGR frame
-    tof_8x8_m: np.ndarray               # Simulated VL53L5CX 8x8 metric distance matrix (meters)
-    imu_gravity: np.ndarray             # Unit gravity vector in camera frame
-    gt_R_ep: np.ndarray                 # Ground-truth OpenCV world->cam R in DuckPad +Y-up frame
-    gt_t_ep: np.ndarray                 # Ground-truth OpenCV world->cam t in DuckPad +Y-up frame
-    gt_center_ep: np.ndarray            # Ground-truth camera optical center in DuckPad +Y-up meters
-    intrinsics: CameraIntrinsics        # True camera intrinsics (Pi Cam 3 model)
+    image_bgr: np.ndarray                          # Rendered or real BGR camera frame
+    intrinsics: CameraIntrinsics                   # Calibrated camera intrinsics (e.g. Pi Cam 3)
+    tof_8x8_m: Optional[np.ndarray] = None         # Optional VL53L5CX 8x8 metric distance matrix (m)
+    imu_gravity: Optional[np.ndarray] = None       # Optional unit gravity vector in camera frame
+    gt_R_ep: Optional[np.ndarray] = None           # Optional simulation GT world->cam R (+Y-up)
+    gt_t_ep: Optional[np.ndarray] = None           # Optional simulation GT world->cam t (+Y-up)
+    gt_center_ep: Optional[np.ndarray] = None      # Optional simulation GT camera center (+Y-up m)
     is_bob_pair_second: bool = False
 
 

@@ -15,6 +15,9 @@ class DuckMapStudio {
         this.diffSubView = 'diff';
         this.statusData = null;
         this.duckAnimT = 0;
+        this.renderEpoch = 0;
+        this.gltfLoader = new GLTFLoader();
+        this.stlLoader = new STLLoader();
 
         this.viewport = document.getElementById('duck-viewport');
         this.initThree();
@@ -170,8 +173,7 @@ class DuckMapStudio {
 
         // 1. Load optional 59-part color MicroDuck CAD STL assembly (beak is +X -> rotate Y by -PI/2 so beak faces +Z)
         if (assets.cad_glb_available && assets.cad_glb_url) {
-            const gltfLoader = new GLTFLoader();
-            gltfLoader.load(
+            this.gltfLoader.load(
                 assets.cad_glb_url,
                 (gltf) => {
                     const model = gltf.scene;
@@ -202,8 +204,7 @@ class DuckMapStudio {
 
         // 2. Load optional unified 3D-printable MicroDuck STL (mm Z-up -> scale 0.001, X -PI/2, Y +PI/2 so beak faces +Z)
         if (assets.raw_stl_available && assets.raw_stl_url) {
-            const stlLoader = new STLLoader();
-            stlLoader.load(
+            this.stlLoader.load(
                 assets.raw_stl_url,
                 (geometry) => {
                     geometry.computeVertexNormals();
@@ -415,17 +416,18 @@ class DuckMapStudio {
     }
 
     renderActiveMode() {
+        this.renderEpoch += 1;
         this.disposeGroup(this.cloudGroup);
         this.disposeGroup(this.meshGroup);
         this.disposeGroup(this.overlayGroup);
 
-        if (this.mode === 'orbit') this.renderOrbitMode();
+        if (this.mode === 'orbit') this.renderOrbitMode(this.renderEpoch);
         else if (this.mode === 'gps') this.renderGpsMode();
         else if (this.mode === 'memory') this.renderMemoryMode();
         else if (this.mode === 'diff') this.renderDiffMode();
     }
 
-    renderOrbitMode() {
+    renderOrbitMode(epoch = this.renderEpoch) {
         const orb = this.statusData?.orbit;
         document.getElementById('hud-mode-title').textContent = 'MODE 1 · DUCK-ORBIT 3D SCANNER';
         if (!orb) return;
@@ -434,9 +436,12 @@ class DuckMapStudio {
 
         this.addPointCloud(orb.dense_points, 0.0038);
 
-        // Load real exported watertight GLB mesh directly into the 3D scene!
-        const loader = new GLTFLoader();
-        loader.load(orb.mesh.glb_url + '?t=' + Date.now(), (gltf) => {
+        // Load real exported watertight GLB mesh (guarded by renderEpoch to prevent stale tab race!)
+        this.gltfLoader.load(orb.mesh.glb_url + '?t=' + Date.now(), (gltf) => {
+            if (epoch !== this.renderEpoch) {
+                this.disposeObject(gltf.scene);
+                return;
+            }
             gltf.scene.traverse(child => {
                 if (child.isMesh) {
                     child.material = new THREE.MeshStandardMaterial({
@@ -527,9 +532,12 @@ class DuckMapStudio {
     }
 
     highlightMemoryObject(obj) {
-        // Remove previous beacon
+        // Dispose previous beacon cleanly (no WebGL geometry/material leak)
         const old = this.overlayGroup.getObjectByName('memory_beacon');
-        if (old) this.overlayGroup.remove(old);
+        if (old) {
+            this.overlayGroup.remove(old);
+            this.disposeObject(old);
+        }
 
         const beacon = new THREE.Group();
         beacon.name = 'memory_beacon';
@@ -608,17 +616,21 @@ class DuckMapStudio {
         this.overlayGroup.add(helper);
     }
 
+    disposeObject(obj) {
+        obj.traverse?.(c => {
+            if (c.geometry) c.geometry.dispose();
+            if (c.material) {
+                const ms = Array.isArray(c.material) ? c.material : [c.material];
+                ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+            }
+        });
+    }
+
     disposeGroup(group) {
         while (group.children.length > 0) {
             const obj = group.children[0];
             group.remove(obj);
-            obj.traverse?.(c => {
-                if (c.geometry) c.geometry.dispose();
-                if (c.material) {
-                    const ms = Array.isArray(c.material) ? c.material : [c.material];
-                    ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
-                }
-            });
+            this.disposeObject(obj);
         }
     }
 
