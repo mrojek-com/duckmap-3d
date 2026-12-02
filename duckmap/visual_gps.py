@@ -17,7 +17,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from duckmap.geometry.calibration import undistort_image
 from duckmap.geometry.features import extract_rootsift
 from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, Track3D
 from duckmap.duckpad import (
@@ -92,6 +91,27 @@ class DuckGPSLocalizer:
         self.intrinsics = intrinsics
         self.matcher = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
 
+        # Precompute undistortion remap LUT once for low-latency per-frame localization
+        w, h = intrinsics.width, intrinsics.height
+        K_raw = intrinsics.K()
+        dist = intrinsics.dist_coeffs()
+        new_K, _ = cv2.getOptimalNewCameraMatrix(K_raw, dist, (w, h), 0.0, (w, h))
+        self._remap_1, self._remap_2 = cv2.initUndistortRectifyMap(
+            K_raw, dist, None, new_K, (w, h), cv2.CV_16SC2
+        )
+        self._undist_intrinsics = CameraIntrinsics(
+            fx=float(new_K[0, 0]),
+            fy=float(new_K[1, 1]),
+            cx=float(new_K[0, 2]),
+            cy=float(new_K[1, 2]),
+            width=w,
+            height=h,
+            k1=0.0,
+            k2=0.0,
+            p1=0.0,
+            p2=0.0,
+        )
+
     @classmethod
     def from_sfm_map(
         cls,
@@ -139,9 +159,10 @@ class DuckGPSLocalizer:
 
         if is_already_undistorted:
             u_img = image_bgr
-            u_intr = undistorted_intrinsics if undistorted_intrinsics is not None else self.intrinsics
+            u_intr = undistorted_intrinsics if undistorted_intrinsics is not None else self._undist_intrinsics
         else:
-            u_img, u_intr = undistort_image(image_bgr, self.intrinsics)
+            u_img = cv2.remap(image_bgr, self._remap_1, self._remap_2, cv2.INTER_LINEAR)
+            u_intr = self._undist_intrinsics
 
         K = u_intr.K()
         zero_dist = np.zeros(5, dtype=np.float64)
@@ -160,8 +181,8 @@ class DuckGPSLocalizer:
 
         # 2. Natural RootSIFT 2D-3D correspondences against the saved DuckPad 3D map
         if len(self.map_descriptors) >= 20:
-            # Fast 1200-feature extraction for < 80ms live localization
-            q_pts, q_desc, _ = extract_rootsift(u_img, max_features=1200)
+            # Fast 800-feature extraction for low-latency live localization
+            q_pts, q_desc, _ = extract_rootsift(u_img, max_features=800)
             if len(q_desc) >= 10:
                 knn = self.matcher.knnMatch(q_desc, self.map_descriptors, k=2)
                 for m_pair in knn:

@@ -227,7 +227,7 @@ def undistort_image(
         K, dist_coeffs, (w, h), alpha
     )
     
-    undistorted_img = cv2.undistort(image, K, dist_coeffs, new_camera_matrix)
+    undistorted_img = cv2.undistort(image, K, dist_coeffs, None, new_camera_matrix)
     
     # Create new intrinsics from the optimized matrix
     new_intr = CameraIntrinsics(

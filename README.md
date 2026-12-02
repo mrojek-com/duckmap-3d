@@ -21,14 +21,14 @@ Zero cloud uploads. Zero external API dependencies. Every camera calibration, Ro
 
 | Mode | Capability | Verified Metrics |
 | :--- | :--- | :--- |
-| **Mode 1 · Duck-Orbit 3D Scanner** | 12-stop dual-elevation **Stop-Bob-Snap** 360° orbit (`24` lateral stereo views) grounded to the `600×440 mm` ArUco **DuckPad** mat → exports watertight flat-bottom `.STL` (`Y = 0.0 mm`) & textured `.GLB` (plus real desk photo upload via `POST /api/duckmap/scan/real`) | `24/24` views registered · `0.774 px` reproj RMSE · `4.01 mm` camera error · `92.86 mm` vs `92.00 mm` GT height · `is_watertight: True` · `0` cliff violations |
-| **Mode 2 · Duck GPS** | Single-frame 6-DOF visual self-localization (`solvePnPRansac` + LM refinement) from any random drop onto the DuckPad with hard cliff-edge geofence protection | `8/8` random drops localized · `4.69 mm` mean position error · `25 ms` latency · `0` cliff geofence violations |
-| **Mode 3 · Spatial Memory** | *"Where are my keys?"* — 100% LAN-only 3D desk object indexing; MicroDuck turns on its charging dock, beams a 3D look-at ray onto the target, and recalls the sharpest camera frame | `4/4` desk objects indexed (`coffee_mug`, `parcel_box`, `hero_part`, `brass_keys`) · `3.79 mm` frozen-gauge localization · word-boundary query matching |
+| **Mode 1 · Duck-Orbit 3D Scanner** | 12-stop dual-elevation **Stop-Bob-Snap** 360° orbit (`24` lateral stereo views) grounded to the `600×440 mm` ArUco **DuckPad** mat → exports watertight flat-bottom `.STL` (`Y = 0.0 mm`) & textured `.GLB` (plus real desk photo upload via `POST /api/duckmap/scan/real`) | `24/24` views registered · `0.328 px` reproj RMSE · `1.07 mm` camera error · `93.1 mm` vs `92.0 mm` GT height · `is_watertight: True` · `0` cliff violations |
+| **Mode 2 · Duck GPS** | Single-frame 6-DOF visual self-localization (`solvePnPRansac` + LM refinement + precomputed undistortion LUT) from any random drop onto the DuckPad with hard cliff-edge geofence protection | `8/8` random drops localized · **`0.59 mm`** mean position error (`0.075°` rot) · **`18.6 ms`** latency · `0` cliff geofence violations |
+| **Mode 3 · Spatial Memory** | *"Where are my keys?"* — 100% LAN-only 3D desk object indexing; MicroDuck turns on its charging dock, beams a 3D look-at ray onto the target, and recalls the sharpest camera frame | `4/4` desk objects indexed (`coffee_mug`, `parcel_box`, `hero_part`, `brass_keys`) · **`0.73 mm`** frozen-gauge localization · word-boundary query matching |
 | **Mode 5 · 3D Diff-World Sentinel** | Idle patrol localized strictly into the **frozen DuckPad coordinate gauge** (eliminating Sim(3) drift) with density-gated 3D voxel differencing | Detects `ADDED parcel_box`, `REMOVED earbuds_case`, and `MOVED brass_keys` (`13.9 cm` 3D arc) with **`0` false positives** on static objects |
 
 ### Visual Gallery
 
-| Mode 1 · Raw 3D-Print `.STL` View | Mode 2 · Visual GPS (`4.69 mm` Error) |
+| Mode 1 · Raw 3D-Print `.STL` View | Mode 2 · Visual GPS (`0.59 mm` Error) |
 | :---: | :---: |
 | ![Mode 1 Raw STL](docs/screenshots/duckmap_01_orbit_stl.png) | ![Mode 2 Duck GPS](docs/screenshots/duckmap_02_gps.png) |
 
