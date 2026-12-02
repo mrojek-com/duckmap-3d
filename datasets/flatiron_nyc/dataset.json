@@ -1,0 +1,133 @@
+{
+  "id": "flatiron_nyc",
+  "name": "Flatiron Building \u2014 New York City (12 Real Street-Level Angles)",
+  "location": "175 Fifth Avenue, Manhattan, NYC (40.7411\u00b0 N, 73.9897\u00b0 W)",
+  "architecture": {
+    "wedge_angle_deg": 25.0,
+    "height_m": 86.9,
+    "base_width_m": 26.5,
+    "prow_width_m": 2.0
+  },
+  "images": [
+    {
+      "filename": "01_flatiron_broadway_far_a.jpg",
+      "wikimedia_title": "File:Bway 5 Av 24 St Jun 2017 13.jpg",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Bway_5_Av_24_St_Jun_2017_13.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        956
+      ]
+    },
+    {
+      "filename": "02_flatiron_broadway_far_b.jpg",
+      "wikimedia_title": "File:Bway 5 Av 24 St Jun 2017 14.jpg",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/9/98/Bway_5_Av_24_St_Jun_2017_14.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        956
+      ]
+    },
+    {
+      "filename": "03_flatiron_broadway_mid.jpg",
+      "wikimedia_title": "File:Bway 5 Av 24 St Jun 2017 15.jpg",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Bway_5_Av_24_St_Jun_2017_15.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1714
+      ]
+    },
+    {
+      "filename": "04_flatiron_prow_right_a.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b02.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/0/02/Manhattan_New_York_City_2008_PD_b02.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1707
+      ]
+    },
+    {
+      "filename": "05_flatiron_prow_right_b.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b04.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/2/28/Manhattan_New_York_City_2008_PD_b04.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1707
+      ]
+    },
+    {
+      "filename": "06_flatiron_plaza_wide.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b05.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/f/f0/Manhattan_New_York_City_2008_PD_b05.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        960
+      ]
+    },
+    {
+      "filename": "07_flatiron_prow_center_a.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b06.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/b/be/Manhattan_New_York_City_2008_PD_b06.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1707
+      ]
+    },
+    {
+      "filename": "08_flatiron_prow_center_b.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b07.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Manhattan_New_York_City_2008_PD_b07.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1707
+      ]
+    },
+    {
+      "filename": "09_flatiron_prow_center_c.jpg",
+      "wikimedia_title": "File:Manhattan New York City 2008 PD b08.JPG",
+      "license": "CC BY-SA 3.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/5/56/Manhattan_New_York_City_2008_PD_b08.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1707
+      ]
+    },
+    {
+      "filename": "10_flatiron_prow_left_a.jpg",
+      "wikimedia_title": "File:Flat Iron Building 1 (4670300674).jpg",
+      "license": "CC BY 2.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Flat_Iron_Building_1_%284670300674%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        2257
+      ]
+    },
+    {
+      "filename": "11_flatiron_prow_left_b.jpg",
+      "wikimedia_title": "File:Flat Iron Building 4 (4670305072).jpg",
+      "license": "CC BY 2.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Flat_Iron_Building_4_%284670305072%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1905
+      ]
+    },
+    {
+      "filename": "12_flatiron_prow_sky.jpg",
+      "wikimedia_title": "File:The Flatiron Building in New York City.jpg",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/The_Flatiron_Building_in_New_York_City.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "size": [
+        1280,
+        1504
+      ]
+    }
+  ]
+}

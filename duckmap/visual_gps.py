@@ -1,0 +1,238 @@
+"""
+Mode 2: Duck GPS — Real-Time (<80ms) Visual Self-Localization & Desk-Edge Cliff Geofence.
+
+Matches a single MicroDuck camera frame against the persistent DuckPad 3D RootSIFT map
+(fused with visible DuckPad ArUco corner landmarks) via `cv2.solvePnPRansac` + `solvePnPRefineLM`
+to recover millimeter-accurate 6-DOF pose (X, Y, Z, yaw, pitch, roll) and enforce the
+hard desk-edge cliff geofence.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+from epipolar_world.calibration import undistort_image
+from epipolar_world.features import extract_rootsift
+from epipolar_world.schemas import CameraIntrinsics, CameraPose, Track3D
+from duckmap.duckpad import (
+    detect_duckpad_aruco,
+    get_marker_corners_3d_yup,
+    is_inside_geofence,
+)
+
+# Virtual charging dock location on the back edge of the DuckPad (meters)
+CHARGING_DOCK_XZ = np.array([0.0, -0.155], dtype=np.float64)
+
+
+@dataclass
+class LocalizationResult:
+    success: bool
+    latency_ms: float
+    center_xyz_m: np.ndarray
+    R: np.ndarray
+    t: np.ndarray
+    yaw_deg: float
+    pitch_deg: float
+    roll_deg: float
+    reproj_err_px: float
+    num_sift_inliers: int
+    num_aruco_markers: int
+    geofence_safe: bool
+    geofence_clearance_mm: float
+    dock_distance_cm: float
+    dock_bearing_deg: float
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "success": self.success,
+            "latency_ms": round(self.latency_ms, 2),
+            "center_xyz_m": [round(float(v), 5) for v in self.center_xyz_m],
+            "R": self.R.tolist(),
+            "t": self.t.ravel().tolist(),
+            "yaw_deg": round(self.yaw_deg, 2),
+            "pitch_deg": round(self.pitch_deg, 2),
+            "roll_deg": round(self.roll_deg, 2),
+            "reproj_err_px": round(self.reproj_err_px, 3),
+            "num_sift_inliers": int(self.num_sift_inliers),
+            "num_aruco_markers": int(self.num_aruco_markers),
+            "geofence_safe": bool(self.geofence_safe),
+            "geofence_clearance_mm": round(self.geofence_clearance_mm, 2),
+            "dock_distance_cm": round(self.dock_distance_cm, 2),
+            "dock_bearing_deg": round(self.dock_bearing_deg, 1),
+        }
+
+
+def _rotation_to_ypr_deg(R: np.ndarray) -> Tuple[float, float, float]:
+    """Extracts camera (yaw, pitch, roll) in degrees from OpenCV world->cam R in +Y-up world."""
+    fwd = R[2, :]  # World forward direction
+    right = R[0, :]
+    yaw = math.degrees(math.atan2(float(fwd[0]), float(fwd[2])))
+    pitch = math.degrees(math.asin(float(np.clip(fwd[1], -1.0, 1.0))))
+    roll = math.degrees(math.atan2(float(right[1]), float(-R[1, 1])))
+    return yaw, pitch, roll
+
+
+class DuckGPSLocalizer:
+    """Fast single-frame visual relocalizer fused with DuckPad metric landmarks."""
+
+    def __init__(
+        self,
+        map_xyz: np.ndarray,
+        map_descriptors: np.ndarray,
+        intrinsics: CameraIntrinsics,
+    ):
+        self.map_xyz = np.asarray(map_xyz, dtype=np.float64)
+        self.map_descriptors = np.asarray(map_descriptors, dtype=np.float32)
+        self.intrinsics = intrinsics
+        self.matcher = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
+
+    @classmethod
+    def from_sfm_map(
+        cls,
+        tracks: List[Track3D],
+        aligned_sparse_xyz: np.ndarray,
+        features_list: List[dict],
+        intrinsics: CameraIntrinsics,
+    ) -> "DuckGPSLocalizer":
+        """Builds a compact RootSIFT descriptor database over all triangulated 3D map tracks."""
+        xyz_list = []
+        desc_list = []
+        for idx, track in enumerate(tracks):
+            descs = []
+            for cid, (kp_idx, _, _) in track.observations.items():
+                if cid < len(features_list):
+                    desc_arr = features_list[cid].get("des")
+                    if desc_arr is not None and kp_idx < len(desc_arr):
+                        descs.append(desc_arr[kp_idx])
+            if not descs:
+                continue
+            mean_d = np.mean(descs, axis=0).astype(np.float32)
+            norm = float(np.linalg.norm(mean_d))
+            if norm > 1e-6:
+                mean_d /= norm
+            xyz_list.append(aligned_sparse_xyz[idx])
+            desc_list.append(mean_d)
+
+        return cls(
+            map_xyz=np.array(xyz_list, dtype=np.float64) if xyz_list else np.empty((0, 3)),
+            map_descriptors=np.array(desc_list, dtype=np.float32) if desc_list else np.empty((0, 128), dtype=np.float32),
+            intrinsics=intrinsics,
+        )
+
+    def localize_frame(self, image_bgr: np.ndarray, is_already_undistorted: bool = False) -> LocalizationResult:
+        """
+        Relocalizes a single MicroDuck frame into the frozen DuckPad metric coordinate frame.
+        Combines RootSIFT 2D-3D map correspondences + DuckPad ArUco corners in one PnP solve.
+        """
+        t0 = time.perf_counter()
+
+        if is_already_undistorted:
+            u_img = image_bgr
+            u_intr = self.intrinsics
+        else:
+            u_img, u_intr = undistort_image(image_bgr, self.intrinsics)
+
+        K = u_intr.K()
+        zero_dist = np.zeros(5, dtype=np.float64)
+
+        obj_pts: List[np.ndarray] = []
+        img_pts: List[np.ndarray] = []
+
+        # 1. High-accuracy DuckPad ArUco corners (zero outlier rate, exact mm ground truth)
+        aruco_hits = detect_duckpad_aruco(u_img)
+        aruco_count = len(aruco_hits)
+        for mid, corners_2d in aruco_hits.items():
+            c3d = get_marker_corners_3d_yup(mid)
+            for k in range(4):
+                obj_pts.append(c3d[k])
+                img_pts.append(corners_2d[k])
+
+        # 2. Natural RootSIFT 2D-3D correspondences against the saved DuckPad 3D map
+        sift_pairs_count = 0
+        if len(self.map_descriptors) >= 20:
+            # Fast 1200-feature extraction for < 80ms live localization
+            q_pts, q_desc, _ = extract_rootsift(u_img, max_features=1200)
+            if len(q_desc) >= 10:
+                knn = self.matcher.knnMatch(q_desc, self.map_descriptors, k=2)
+                for m_pair in knn:
+                    if len(m_pair) < 2:
+                        continue
+                    m, n = m_pair
+                    if m.distance < 0.78 * n.distance:
+                        obj_pts.append(self.map_xyz[m.trainIdx])
+                        img_pts.append(q_pts[m.queryIdx])
+                        sift_pairs_count += 1
+
+        if len(obj_pts) < 6:
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            return LocalizationResult(
+                False, dt_ms, np.zeros(3), np.eye(3), np.zeros(3),
+                0.0, 0.0, 0.0, 999.0, 0, aruco_count, False, -999.0, 0.0, 0.0
+            )
+
+        obj_arr = np.asarray(obj_pts, dtype=np.float64)
+        img_arr = np.asarray(img_pts, dtype=np.float64)
+
+        ok, rvec, tvec, inliers = cv2.solvePnPRansac(
+            obj_arr,
+            img_arr,
+            K,
+            zero_dist,
+            iterationsCount=600,
+            reprojectionError=3.5,
+            confidence=0.999,
+            flags=cv2.SOLVEPNP_EPNP,
+        )
+        if not ok or inliers is None or len(inliers) < 6:
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            return LocalizationResult(
+                False, dt_ms, np.zeros(3), np.eye(3), np.zeros(3),
+                0.0, 0.0, 0.0, 999.0, 0, aruco_count, False, -999.0, 0.0, 0.0
+            )
+
+        inl = inliers.ravel()
+        rvec, tvec = cv2.solvePnPRefineLM(obj_arr[inl], img_arr[inl], K, zero_dist, rvec, tvec)
+        R, _ = cv2.Rodrigues(rvec)
+        t = tvec.ravel().astype(np.float64)
+        center = -R.T @ t
+
+        proj, _ = cv2.projectPoints(obj_arr[inl], rvec, tvec, K, zero_dist)
+        errs = np.linalg.norm(proj.reshape(-1, 2) - img_arr[inl], axis=1)
+        mean_err = float(np.mean(errs))
+
+        yaw, pitch, roll = _rotation_to_ypr_deg(R)
+        safe, clearance_m = is_inside_geofence(float(center[0]), float(center[2]))
+
+        # Compute autonomous return vector to charging dock
+        to_dock = CHARGING_DOCK_XZ - np.array([center[0], center[2]], dtype=np.float64)
+        dock_dist_cm = float(np.linalg.norm(to_dock) * 100.0)
+        dock_world_ang = math.degrees(math.atan2(float(to_dock[0]), float(to_dock[1])))
+        dock_bearing = ((dock_world_ang - yaw + 180.0) % 360.0) - 180.0
+
+        num_aruco_pts = aruco_count * 4
+        sift_inliers = int(np.sum(inl >= num_aruco_pts))
+
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        return LocalizationResult(
+            success=True,
+            latency_ms=dt_ms,
+            center_xyz_m=center,
+            R=R,
+            t=t,
+            yaw_deg=yaw,
+            pitch_deg=pitch,
+            roll_deg=roll,
+            reproj_err_px=mean_err,
+            num_sift_inliers=sift_inliers,
+            num_aruco_markers=aruco_count,
+            geofence_safe=safe,
+            geofence_clearance_mm=clearance_m * 1000.0,
+            dock_distance_cm=dock_dist_cm,
+            dock_bearing_deg=dock_bearing,
+        )

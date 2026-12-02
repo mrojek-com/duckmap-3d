@@ -1,0 +1,66 @@
+# =============================================================================
+# DuckMap 3D & EpipolarWorld3D — Public GitHub Repository .gitignore
+# =============================================================================
+# Clean-room policy: zero secrets, zero local caches, zero generated 80 MB+
+# output artifacts, and zero third-party CAD/STL meshes are committed to Git.
+# =============================================================================
+
+# --- Secrets, API Keys & Credentials ---
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*secret*
+*credentials*
+*token*
+.netrc
+
+# --- Generated Runtime Outputs & Optional Third-Party 3D Models ---
+outputs/
+swarm_logs/
+
+# --- Python / Virtual Environments / Test Caches ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# --- Node / Browser / Telemetry ---
+node_modules/
+*.log
+chrome-profile*/
+userdata*/
+*.har
+
+# --- Local Databases & Binary Dumps ---
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+
+# --- macOS & IDE Metadata ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+MUJOCO_LOG.TXT

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EpipolarWorld3D — StreetView Photogrammetry Studio</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23090d14'/><polygon points='16,4 28,26 4,26' fill='none' stroke='%2338bdf8' stroke-width='2.5'/></svg>">
+    <link rel="stylesheet" href="styles.css">
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- TOP HEADER BAR -->
+    <header id="studio-header">
+        <div class="brand-container">
+            <h1 class="brand-title">EPIPOLAR WORLD 3D</h1>
+            <p class="brand-subtitle">Epipolar SfM · Distortion Removal · StreetView 3D</p>
+        </div>
+
+        <div class="toolbar-actions">
+            <select id="scene-select" aria-label="Select Dataset">
+                <option value="">Loading scenes...</option>
+            </select>
+            <button id="btn-reconstruct" class="btn-primary">Reconstruct Selected</button>
+            <button id="btn-upload" class="btn-secondary">+ Upload Multi-Angle Photos</button>
+        </div>
+
+        <nav id="mode-tabs">
+            <button class="tab-btn active" data-tab="world">3D World &amp; StreetView</button>
+            <button class="tab-btn" data-tab="epipolar">Epipolar Geometry</button>
+            <button class="tab-btn" data-tab="rectified">Undistort &amp; Facades</button>
+            <a href="/duckmap.html" class="tab-btn" style="display:flex;align-items:center;text-decoration:none;color:#f59e0b;font-weight:600;">🦆 DuckMap 3D</a>
+        </nav>
+    </header>
+
+    <!-- ERROR / STATUS BANNER -->
+    <div id="status-banner" role="alert" aria-live="polite"></div>
+
+    <!-- MAIN WORKSPACE -->
+    <main id="workspace">
+
+        <!-- TAB 1: 3D WORLD VIEWPORT -->
+        <section id="tab-world" class="tab-content active">
+            <div id="viewport-3d">
+                <!-- WebGL Canvas injected here by app.js -->
+
+                <!-- StreetView Pose-Warp Overlay Layer -->
+                <div id="streetview-overlay">
+                    <img src="" alt="StreetView Undistorted Projection" id="sv-image-render">
+                    <div id="sv-hud-badge">
+                        <span id="sv-camera-label">Camera</span>
+                        <button id="btn-prev-sv" class="btn-small" title="Previous Camera">◀ Prev</button>
+                        <button id="btn-next-sv" class="btn-small" title="Next Camera">Next ▶</button>
+                        <button id="btn-exit-sv">Exit StreetView (Esc)</button>
+                    </div>
+                </div>
+
+                <!-- Telemetry HUD (Top Left) -->
+                <div id="telemetry-hud">
+                    <div class="hud-title" id="m-scene-name">Epipolar Telemetry</div>
+                    <div class="hud-row"><span>Cameras Registered:</span> <span id="m-cams">0</span></div>
+                    <div class="hud-row"><span>Sparse Tracks:</span> <span id="m-sparse">0</span></div>
+                    <div class="hud-row"><span>Dense 3D Points:</span> <span id="m-dense">0</span></div>
+                    <hr>
+                    <div class="hud-row"><span>Reproj RMSE (px):</span> <span id="m-reproj">0.000</span></div>
+                    <div class="hud-row"><span>Sampson Error (px):</span> <span id="m-sampson">0.000</span></div>
+                    <div class="hud-row"><span>Facade Wedge Angle:</span> <span id="m-dihedral">N/A</span></div>
+                </div>
+
+                <!-- Layer Controls (Top Right) -->
+                <aside id="layer-controls">
+                    <div class="control-group">
+                        <label><input type="checkbox" id="chk-dense" checked> Dense Cloud</label>
+                        <label><input type="checkbox" id="chk-sparse" checked> Sparse Tracks</label>
+                        <label><input type="checkbox" id="chk-facades" checked> Facade Meshes</label>
+                        <label><input type="checkbox" id="chk-frustums" checked> Camera Frustums</label>
+                        <label><input type="checkbox" id="chk-grid" checked> Ground Grid</label>
+                    </div>
+                    <div class="control-group">
+                        <label for="rng-ptsize">Point Size (<span id="val-ptsize">0.08</span>)</label>
+                        <input type="range" id="rng-ptsize" min="0.02" max="0.50" step="0.01" value="0.08">
+                    </div>
+                    <div class="control-group">
+                        <label for="rng-sv-opacity">StreetView Blend (<span id="val-sv-opacity">55%</span>)</label>
+                        <input type="range" id="rng-sv-opacity" min="0" max="1" step="0.05" value="0.55">
+                    </div>
+                    <div class="control-group action-btns">
+                        <button id="btn-reset-cam" class="btn-secondary btn-full">Reset Camera</button>
+                        <div class="export-row">
+                            <button id="link-ply" class="btn-small">Download PLY</button>
+                            <button id="link-glb" class="btn-small">Download GLB</button>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- Camera Filmstrip (Bottom) -->
+                <div id="camera-filmstrip" aria-label="Camera Angles Filmstrip">
+                    <!-- Thumbnails injected via JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: EPIPOLAR GEOMETRY -->
+        <section id="tab-epipolar" class="tab-content">
+            <div class="epipolar-layout">
+                <aside id="epipolar-list">
+                    <h3>Verified Epipolar Pairs</h3>
+                    <ul id="pair-registry-items"></ul>
+                </aside>
+                <main class="epipolar-viewer">
+                    <img id="epipolar-img" alt="Epipolar Line Analysis">
+                    <div id="epipolar-meta">
+                        <h4>Fundamental Matrix &amp; Epipolar Line Analysis</h4>
+                        <p id="epipolar-status">Select a pair to inspect epipolar lines, inlier tracks, and Sampson error.</p>
+                    </div>
+                </main>
+            </div>
+        </section>
+
+        <!-- TAB 3: RECTIFIED & FACADES -->
+        <section id="tab-rectified" class="tab-content">
+            <div class="rectified-container">
+                <div class="rect-section">
+                    <h3>Radial Lens Distortion Removal (Brown-Conrady)</h3>
+                    <div id="distortion-gallery" class="gallery-grid"></div>
+                </div>
+                <div class="rect-section">
+                    <h3>Perspective-Free Orthographic Facades</h3>
+                    <div id="facade-gallery" class="gallery-grid"></div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- UPLOAD MODAL -->
+    <div id="upload-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h2>New Multi-Angle Reconstruction</h2>
+            <input type="text" id="upload-name" placeholder="Project Name (e.g., Flatiron_Walk_01)">
+
+            <div id="drop-zone" tabindex="0" role="button" aria-label="Drop or select images">
+                <p>Drag &amp; Drop 2+ Multi-Angle Photos or Click to Browse</p>
+                <p class="drop-hint">Supports JPG, JPEG, PNG (max 25 MB each)</p>
+                <input type="file" id="file-input" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+            </div>
+
+            <ul id="file-list"></ul>
+
+            <div class="modal-footer">
+                <button id="btn-close-modal" class="btn-secondary">Cancel</button>
+                <button id="btn-run-upload" class="btn-primary">Start Reconstruction</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- LOADING OVERLAY -->
+    <div id="loading-overlay" class="modal-overlay">
+        <div class="loader-container">
+            <div class="spinner"></div>
+            <h2 id="loading-text">Initializing Engine...</h2>
+        </div>
+    </div>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>
