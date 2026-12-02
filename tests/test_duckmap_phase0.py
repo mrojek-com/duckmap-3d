@@ -16,6 +16,7 @@ from duckmap.duckpad import (
     GEOFENCE_HALF_X_M,
     GEOFENCE_HALF_Z_M,
     MARKER_SIZES_M,
+    _get_aruco_detector,
     get_marker_corners_3d_yup,
     is_inside_geofence,
 )
@@ -208,3 +209,37 @@ def test_duckmap_api_endpoints():
     assert client.get("/outputs/duckmap/orbit_scan/duck_scan.stl").status_code == 200
     assert client.get("/outputs/duckmap/orbit_scan/duck_scan.glb").status_code == 200
     assert client.get("/outputs/duckmap/assets/duckpad_mat.png").status_code == 200
+
+
+def test_aruco_detector_singleton_cached():
+    """Verify ArUco detector is cached across calls (no per-frame reallocation)."""
+    d1 = _get_aruco_detector()
+    d2 = _get_aruco_detector()
+    assert d1 is d2
+
+
+def test_duckmap_real_photo_upload_endpoint_validation():
+    """Verify POST /api/duckmap/scan/real rejects invalid counts, bad extensions, and corrupt images."""
+    client = TestClient(app)
+
+    # Fewer than 4 images -> HTTP 400
+    r_few = client.post(
+        "/api/duckmap/scan/real",
+        files=[("files", ("a.jpg", b"not-an-image", "image/jpeg"))],
+    )
+    assert r_few.status_code == 400
+
+    # Unsupported extension -> HTTP 400
+    r_ext = client.post(
+        "/api/duckmap/scan/real",
+        files=[("files", (f"f{i}.txt", b"hello", "text/plain")) for i in range(4)],
+    )
+    assert r_ext.status_code == 400
+
+    # Corrupt JPEG payload -> HTTP 400
+    r_corrupt = client.post(
+        "/api/duckmap/scan/real",
+        files=[("files", (f"f{i}.jpg", b"not-a-valid-jpeg", "image/jpeg")) for i in range(4)],
+    )
+    assert r_corrupt.status_code == 400
+

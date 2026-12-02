@@ -257,18 +257,32 @@ class DuckMapStudio {
             this.duckProxyGroup.visible = !this.duckCadGroup.visible && !this.duckStlGroup.visible;
         });
 
-        // Mode 3 Spatial Memory queries
+        // Mode 3 Spatial Memory queries (button click + Enter key + quick pills)
+        const memInput = document.getElementById('mem-query');
         const runQuery = async (q) => {
-            document.getElementById('mem-query').value = q;
-            const res = await fetch(`/api/duckmap/memory/query?q=${encodeURIComponent(q)}`);
-            const data = await res.json();
-            document.getElementById('mem-answer').textContent = data.answer || 'No match.';
-            if (data.found && data.best_match) {
-                this.highlightMemoryObject(data.best_match);
+            const trimmed = (q || '').trim() || 'keys';
+            memInput.value = trimmed;
+            try {
+                const res = await fetch(`/api/duckmap/memory/query?q=${encodeURIComponent(trimmed)}`);
+                const data = await res.json();
+                if (!res.ok) {
+                    document.getElementById('mem-answer').textContent = data.detail || 'Run a patrol first to populate Spatial Memory.';
+                    return;
+                }
+                document.getElementById('mem-answer').textContent = data.answer || 'No match.';
+                if (data.found && data.best_match) {
+                    this.highlightMemoryObject(data.best_match);
+                }
+            } catch (err) {
+                document.getElementById('mem-answer').textContent = `Query failed: ${err.message}`;
             }
         };
-        document.getElementById('btn-mem-search').addEventListener('click', () => {
-            runQuery(document.getElementById('mem-query').value || 'keys');
+        document.getElementById('btn-mem-search').addEventListener('click', () => runQuery(memInput.value));
+        memInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                runQuery(memInput.value);
+            }
         });
         document.querySelectorAll('.pill-btn').forEach(b => {
             b.addEventListener('click', () => runQuery(b.dataset.q));
@@ -289,18 +303,74 @@ class DuckMapStudio {
         document.getElementById('btn-diff-view-base').addEventListener('click', () => setDiffSub('base'));
         document.getElementById('btn-diff-view-sent').addEventListener('click', () => setDiffSub('sent'));
 
-        // Re-run triggers
+        const setToast = (id, msg) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = msg || '';
+            el.style.display = msg ? 'block' : 'none';
+        };
+
+        // Re-run triggers (always guarded with try/finally so spinner never locks up)
         document.getElementById('btn-rerun-orbit').addEventListener('click', async () => {
+            setToast('orbit-error-toast', '');
             this.showLoading(true, 'Running 24-frame Stop-Bob-Snap Duck-Orbit + Watertight STL...');
-            await fetch('/api/duckmap/run/orbit', { method: 'POST' });
-            await this.loadData();
-            this.showLoading(false);
+            try {
+                const res = await fetch('/api/duckmap/run/orbit', { method: 'POST' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `HTTP ${res.status}`);
+                }
+                await this.loadData();
+            } catch (err) {
+                setToast('orbit-error-toast', `Orbit scan failed: ${err.message}`);
+            } finally {
+                this.showLoading(false);
+            }
         });
+
+        // Sim-to-Real: Upload 4+ real desk photos taken on a printed DuckPad mat
+        const realInput = document.getElementById('input-real-photos');
+        document.getElementById('btn-upload-real')?.addEventListener('click', () => realInput.click());
+        realInput?.addEventListener('change', async () => {
+            const files = Array.from(realInput.files || []);
+            realInput.value = '';
+            if (files.length < 4) {
+                setToast('orbit-error-toast', 'Please select at least 4 overlapping JPG/PNG photos of the DuckPad.');
+                return;
+            }
+            setToast('orbit-error-toast', '');
+            this.showLoading(true, `Reconstructing watertight 3D mesh from ${files.length} real desk photos...`);
+            try {
+                const form = new FormData();
+                files.forEach(f => form.append('files', f));
+                const res = await fetch('/api/duckmap/scan/real', { method: 'POST', body: form });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `HTTP ${res.status}`);
+                }
+                await this.loadData();
+            } catch (err) {
+                setToast('orbit-error-toast', `Real photo scan failed: ${err.message}`);
+            } finally {
+                this.showLoading(false);
+            }
+        });
+
         document.getElementById('btn-rerun-patrol').addEventListener('click', async () => {
-            this.showLoading(true, 'Running Baseline + Mac-Lock Sentinel Patrol + 3D Diff-World...');
-            await fetch('/api/duckmap/run/patrol', { method: 'POST' });
-            await this.loadData();
-            this.showLoading(false);
+            setToast('patrol-error-toast', '');
+            this.showLoading(true, 'Running Baseline + Idle Sentinel Patrol + 3D Diff-World...');
+            try {
+                const res = await fetch('/api/duckmap/run/patrol', { method: 'POST' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `HTTP ${res.status}`);
+                }
+                await this.loadData();
+            } catch (err) {
+                setToast('patrol-error-toast', `Patrol failed: ${err.message}`);
+            } finally {
+                this.showLoading(false);
+            }
         });
     }
 
@@ -324,8 +394,25 @@ class DuckMapStudio {
         }
     }
 
+    setPreviewImage(id, url) {
+        const img = document.getElementById(id);
+        if (!img) return;
+        if (url) {
+            img.src = url;
+            img.classList.add('loaded');
+        } else {
+            img.removeAttribute('src');
+            img.classList.remove('loaded');
+        }
+    }
+
     populateTelemetry() {
         const orb = this.statusData?.orbit;
+        const dlStl = document.getElementById('dl-stl');
+        const dlGlb = document.getElementById('dl-glb');
+        dlStl?.classList.toggle('btn-disabled', !orb);
+        dlGlb?.classList.toggle('btn-disabled', !orb);
+
         if (orb) {
             document.getElementById('m1-watertight').textContent = orb.mesh.is_watertight ? 'YES ✓' : 'NO';
             document.getElementById('m1-basey').textContent = `${orb.mesh.flat_bottom_y_mm.toFixed(1)} mm`;
@@ -333,9 +420,9 @@ class DuckMapStudio {
             document.getElementById('m1-rmse').textContent = `${orb.reproj_rmse_px.toFixed(3)} px`;
             document.getElementById('m1-camerr').textContent = `${orb.alignment.mean_camera_pos_err_mm.toFixed(2)} mm`;
             document.getElementById('m1-geo').textContent = String(orb.geofence_violations);
-            if (orb.cameras?.length) {
-                document.getElementById('orbit-cam-preview').src = orb.cameras[0].image_url;
-            }
+            this.setPreviewImage('orbit-cam-preview', orb.cameras?.[0]?.image_url || null);
+        } else {
+            this.setPreviewImage('orbit-cam-preview', null);
         }
 
         const pat = this.statusData?.patrol;
@@ -347,11 +434,15 @@ class DuckMapStudio {
             document.getElementById('m2-geo').textContent = String(gps.geofence_violations);
 
             const gpsList = document.getElementById('gps-trial-list');
-            gpsList.innerHTML = '';
+            gpsList.replaceChildren();
             (gps.trials || []).forEach((tr, idx) => {
                 const row = document.createElement('div');
                 row.className = 'gps-row' + (idx === 0 ? ' active' : '');
-                row.innerHTML = `<span>#${idx} ${tr.frame}</span><span>${tr.pos_err_mm.toFixed(1)}mm · ${tr.latency_ms.toFixed(0)}ms</span>`;
+                const left = document.createElement('span');
+                left.textContent = `#${idx} ${tr.frame}`;
+                const right = document.createElement('span');
+                right.textContent = `${tr.pos_err_mm.toFixed(1)}mm · ${tr.latency_ms.toFixed(0)}ms`;
+                row.append(left, right);
                 row.addEventListener('click', () => {
                     gpsList.querySelectorAll('.gps-row').forEach(r => r.classList.remove('active'));
                     row.classList.add('active');
@@ -360,28 +451,42 @@ class DuckMapStudio {
                 gpsList.appendChild(row);
             });
 
-            // Mode 3 object list
+            // Mode 3 object list (XSS-safe textContent DOM creation)
             const objList = document.getElementById('mem-obj-list');
-            objList.innerHTML = '';
+            objList.replaceChildren();
             (pat.spatial_memory?.objects || []).forEach(obj => {
                 const div = document.createElement('div');
                 div.className = 'gps-row';
-                div.innerHTML = `<span>${obj.label}</span><span>(${(obj.centroid_m[0]*100).toFixed(0)}, ${(obj.centroid_m[2]*100).toFixed(0)}) cm</span>`;
+                const left = document.createElement('span');
+                left.textContent = obj.label;
+                const right = document.createElement('span');
+                right.textContent = `(${(obj.centroid_m[0] * 100).toFixed(0)}, ${(obj.centroid_m[2] * 100).toFixed(0)}) cm`;
+                div.append(left, right);
                 div.addEventListener('click', () => this.highlightMemoryObject(obj));
                 objList.appendChild(div);
             });
 
-            // Mode 5 diff list
+            // Mode 5 diff list (XSS-safe textContent DOM creation)
             const diff = pat.diff_world;
             document.getElementById('m5-events').textContent = String(diff.num_events);
             document.getElementById('m5-static').textContent = `${(diff.unchanged_static_objects || []).length} OK`;
 
             const evList = document.getElementById('diff-event-list');
-            evList.innerHTML = '';
+            evList.replaceChildren();
             (diff.events || []).forEach(ev => {
                 const item = document.createElement('div');
-                item.className = `event-item ${ev.event_type}`;
-                item.innerHTML = `<span class="event-tag">${ev.event_type}</span><strong>${ev.label}</strong><div style="color:var(--text-dim);margin-top:3px;">${ev.description}</div>`;
+                const safeType = ['MOVED', 'ADDED', 'REMOVED'].includes(ev.event_type) ? ev.event_type : 'MOVED';
+                item.className = `event-item ${safeType}`;
+                const tag = document.createElement('span');
+                tag.className = 'event-tag';
+                tag.textContent = ev.event_type;
+                const strong = document.createElement('strong');
+                strong.textContent = ev.label;
+                const desc = document.createElement('div');
+                desc.style.color = 'var(--text-dim)';
+                desc.style.marginTop = '3px';
+                desc.textContent = ev.description;
+                item.append(tag, strong, desc);
                 evList.appendChild(item);
             });
         }
@@ -430,7 +535,11 @@ class DuckMapStudio {
     renderOrbitMode(epoch = this.renderEpoch) {
         const orb = this.statusData?.orbit;
         document.getElementById('hud-mode-title').textContent = 'MODE 1 · DUCK-ORBIT 3D SCANNER';
-        if (!orb) return;
+        if (!orb) {
+            document.getElementById('hud-mode-sub').textContent =
+                'No scan cached yet — click "Re-Scan Orbit" or upload 4+ real DuckPad photos.';
+            return;
+        }
         document.getElementById('hud-mode-sub').textContent =
             `${orb.num_registered}/${orb.num_frames} views · Watertight STL (${orb.mesh.extents_mm.map(x=>x.toFixed(0)).join('×')} mm) · 0 cliff violations`;
 
@@ -503,7 +612,7 @@ class DuckMapStudio {
     }
 
     focusGpsTrial(tr) {
-        document.getElementById('gps-cam-preview').src = tr.image_url;
+        this.setPreviewImage('gps-cam-preview', tr.image_url);
         const c = tr.center_xyz_m;
         this.duckBot.position.set(c[0], 0, c[2]);
         this.duckBot.rotation.y = THREE.MathUtils.degToRad(tr.yaw_deg);
@@ -512,10 +621,14 @@ class DuckMapStudio {
     renderMemoryMode() {
         const pat = this.statusData?.patrol;
         document.getElementById('hud-mode-title').textContent = 'MODE 3 · SPATIAL MEMORY ("WHERE ARE MY KEYS?")';
-        if (!pat) return;
+        if (!pat) {
+            document.getElementById('hud-mode-sub').textContent =
+                'No patrol cached yet — switch to Mode 5 and click "Re-Run Idle Patrol".';
+            return;
+        }
         const objs = pat.spatial_memory?.objects || [];
         document.getElementById('hud-mode-sub').textContent =
-            `${objs.length} desk objects indexed privately on Mac Mini M6 · Zero cloud upload`;
+            `${objs.length} desk objects indexed privately on Local Sovereign Edge · Zero cloud upload`;
 
         this.addPointCloud(pat.spatial_memory.dense_points, 0.0042);
 
@@ -564,9 +677,7 @@ class DuckMapStudio {
         this.duckBot.position.set(0, 0, -0.155);
         this.duckBot.rotation.y = yaw;
 
-        if (obj.best_frame_url) {
-            document.getElementById('mem-cam-preview').src = obj.best_frame_url;
-        }
+        this.setPreviewImage('mem-cam-preview', obj.best_frame_url || null);
         document.getElementById('mem-answer').textContent =
             `Found ${obj.description} at X=${(c.x*100).toFixed(1)} cm, Z=${(c.z*100).toFixed(1)} cm (height ${obj.size_mm[1].toFixed(0)} mm). Dock look-at: yaw ${obj.dock_look_at_deg.yaw}°.`;
     }

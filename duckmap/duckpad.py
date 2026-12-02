@@ -179,16 +179,26 @@ def generate_duckpad_texture(out_path: str | Path, width_px: int = 2048) -> Path
     return out_path
 
 
+_ARUCO_DETECTOR: Optional[cv2.aruco.ArucoDetector] = None
+
+
+def _get_aruco_detector() -> cv2.aruco.ArucoDetector:
+    """Returns a cached singleton OpenCV ArUcoDetector to avoid per-frame reallocation."""
+    global _ARUCO_DETECTOR
+    if _ARUCO_DETECTOR is None:
+        aruco_dict = cv2.aruco.getPredefinedDictionary(ARUCO_DICT_ID)
+        params = cv2.aruco.DetectorParameters()
+        params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        _ARUCO_DETECTOR = cv2.aruco.ArucoDetector(aruco_dict, params)
+    return _ARUCO_DETECTOR
+
+
 def detect_duckpad_aruco(image_bgr: np.ndarray) -> Dict[int, np.ndarray]:
     """
-    Detects DuckPad ArUco corner markers (IDs 0..3) in an undistorted or raw frame.
+    Detects DuckPad ArUco corner & mid-edge markers (IDs 0..7) in an undistorted or raw frame.
     Returns {marker_id: (4, 2) float64 pixel corners}.
     """
-    aruco_dict = cv2.aruco.getPredefinedDictionary(ARUCO_DICT_ID)
-    params = cv2.aruco.DetectorParameters()
-    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
-    detector = cv2.aruco.ArucoDetector(aruco_dict, params)
-    corners, ids, _ = detector.detectMarkers(image_bgr)
+    corners, ids, _ = _get_aruco_detector().detectMarkers(image_bgr)
     detected: Dict[int, np.ndarray] = {}
     if ids is None:
         return detected

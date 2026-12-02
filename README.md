@@ -1,9 +1,10 @@
 # 🦆 DuckMap 3D — MicroDuck × EpipolarWorld3D Studio
 
+[![CI](https://github.com/mrojek-com/duckmap-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/mrojek-com/duckmap-3d/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-emerald.svg)](pyproject.toml)
 [![WebGL / Three.js](https://img.shields.io/badge/WebGL-Three.js_Studio-amber.svg)](web/duckmap.html)
-[![Tests: 17/17 Passing](https://img.shields.io/badge/Tests-17%2F17_Passing-brightgreen.svg)](tests/)
+[![Tests: 19/19 Passing](https://img.shields.io/badge/Tests-19%2F19_Passing-brightgreen.svg)](tests/)
 
 **100% Local Sovereign Epipolar Photogrammetry, Desk-Top 3D Object Scanner, Visual GPS, Spatial Memory, and 3D Diff-World Sentinel** — uniting classical projective multi-view geometry (**EpipolarWorld3D**) with a bipedal **MicroDuck** companion robot on a printed **DuckPad** metric desk mat.
 
@@ -63,7 +64,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-### 2. Run the Full Verification Suite (17 Deterministic Tests)
+### 2. Run the Full Verification Suite (19 Deterministic Tests)
 
 This compiles all Python modules, checks all frontend JavaScript syntax with `node --check`, generates the DuckPad mat + Phase 0 simulation datasets, and verifies every mathematical threshold (T01–T09 + DuckMap Phase 0):
 
@@ -82,7 +83,7 @@ bash run_tests.sh
 - **DuckMap 3D Studio**: `http://127.0.0.1:8768/duckmap.html`
 - **EpipolarWorld3D StreetView Studio**: `http://127.0.0.1:8768/`
 
-> **First Launch Note:** If `outputs/duckmap/` is empty on a fresh clone, click **"Re-Scan Orbit"** (Mode 1) and **"Run Mac-Lock Patrol"** (Mode 5) inside DuckMap 3D Studio — or run `bash run_tests.sh` once beforehand — to populate all cached scans, watertight `.STL`/`.GLB` exports, and patrol telemetry.
+> **First Launch & Real Desk Photos:** If `outputs/duckmap/` is empty on a fresh clone, click **"Re-Scan Orbit"** (Mode 1) and **"Re-Run Idle Patrol"** (Mode 5) inside DuckMap 3D Studio — or run `bash run_tests.sh` once beforehand — to populate cached scans. You can also print the **DuckPad Mat**, snap 4+ real overlapping photos of an object on your desk, and click **"📷 Upload Real Desk Photos"** (`POST /api/duckmap/scan/real`) directly in Mode 1!
 
 ---
 

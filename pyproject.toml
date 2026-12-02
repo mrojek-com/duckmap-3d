@@ -1,7 +1,13 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "epipolar-world-3d"
-version = "0.1.0"
-description = "StreetView-class Multi-View Epipolar Photogrammetry & 3D World Reconstruction Engine"
+name = "duckmap-3d"
+version = "0.2.0"
+description = "100% Local Sovereign Epipolar 3D Scanner, Visual GPS, Spatial Memory & 3D Diff-World Studio (MicroDuck x EpipolarWorld3D)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
 requires-python = ">=3.12"
 dependencies = [
     "opencv-python-headless>=4.10",
@@ -9,6 +15,7 @@ dependencies = [
     "scipy>=1.14",
     "pillow>=11.0",
     "trimesh>=4.5",
+    "mujoco>=3.2",
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "python-multipart>=0.0.12",
@@ -21,6 +28,10 @@ dev = [
     "httpx>=0.27",
     "aiohttp>=3.10",
 ]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["epipolar_world*", "duckmap*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -66,7 +66,14 @@
         .REMOVED .event-tag { background: rgba(239,68,68,0.2); color: #fca5a5; }
         .preview-frame {
             width: 100%; border-radius: 6px; border: 1px solid var(--border-glass);
-            margin-top: 8px; display: block; background: #05070a;
+            margin-top: 8px; display: none; background: #05070a;
+        }
+        .preview-frame.loaded { display: block; }
+        .btn-disabled { opacity: 0.45; pointer-events: none; }
+        .status-toast {
+            margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 0.74rem;
+            background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45);
+            color: #fca5a5; display: none;
         }
         .mode-panel { display: none; flex-direction: column; gap: 12px; }
         .mode-panel.active { display: flex; }
@@ -150,13 +157,18 @@
                             <div class="metric-box"><div class="k">Cliff Violations</div><div class="v ok" id="m1-geo">--</div></div>
                         </div>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
-                            <a id="dl-stl" href="/outputs/duckmap/orbit_scan/duck_scan.stl" download class="btn-primary" style="text-align:center;text-decoration:none;">⬇ Watertight .STL</a>
-                            <a id="dl-glb" href="/outputs/duckmap/orbit_scan/duck_scan.glb" download class="btn-secondary" style="text-align:center;text-decoration:none;">⬇ Textured .GLB</a>
+                            <a id="dl-stl" href="/outputs/duckmap/orbit_scan/duck_scan.stl" download class="btn-primary btn-disabled" style="text-align:center;text-decoration:none;">⬇ Watertight .STL</a>
+                            <a id="dl-glb" href="/outputs/duckmap/orbit_scan/duck_scan.glb" download class="btn-secondary btn-disabled" style="text-align:center;text-decoration:none;">⬇ Textured .GLB</a>
                         </div>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
                             <a href="/outputs/duckmap/assets/duckpad_mat.png" download="duckpad_600x440mm.png" class="btn-small" style="text-align:center;text-decoration:none;">🖨 Print DuckPad Mat</a>
                             <button id="btn-rerun-orbit" class="btn-small">↻ Re-Scan Orbit</button>
                         </div>
+                        <div style="margin-top:8px;">
+                            <input type="file" id="input-real-photos" accept="image/jpeg,image/png" multiple hidden>
+                            <button id="btn-upload-real" class="btn-secondary btn-full" title="Upload 4+ real photos of an object on a printed DuckPad mat">📷 Upload Real Desk Photos (4+ JPG/PNG)</button>
+                        </div>
+                        <div id="orbit-error-toast" class="status-toast"></div>
                     </div>
                     <div class="panel-card">
                         <h3>Live MicroDuck Camera View</h3>
@@ -233,7 +245,8 @@
                     <div class="panel-card">
                         <h3>Detected 3D Geometric Changes</h3>
                         <div id="diff-event-list"></div>
-                        <button id="btn-rerun-patrol" class="btn-secondary btn-full" style="margin-top:8px;">↻ Re-Run Mac-Lock Patrol</button>
+                        <button id="btn-rerun-patrol" class="btn-secondary btn-full" style="margin-top:8px;">↻ Re-Run Idle Patrol</button>
+                        <div id="patrol-error-toast" class="status-toast"></div>
                     </div>
                 </div>
             </aside>

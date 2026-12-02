@@ -1,0 +1,40 @@
+name: CI — Outside Judge Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      MUJOCO_GL: osmesa
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless OpenGL / OSMesa runtime for MuJoCo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libosmesa6-dev libgl1 libglib2.0-0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Node.js 22 (for JS syntax verification)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install duckmap-3d package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run full Outside Judge verification suite
+        run: PYTHON="$(which python)" bash run_tests.sh
