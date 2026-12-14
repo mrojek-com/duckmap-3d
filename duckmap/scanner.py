@@ -21,9 +21,15 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 import trimesh
+from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from duckmap.geometry.calibration import estimate_intrinsics_from_image
+from duckmap.geometry.calibration import (
+    estimate_intrinsics_from_image,
+    load_camera_profile,
+    load_oriented_image_bgr,
+    scale_intrinsics,
+)
 from duckmap.geometry.exporter import export_ply
 from duckmap.geometry.schemas import CameraIntrinsics
 
@@ -210,6 +216,172 @@ def build_flat_bottom_watertight_mesh(
     return mesh, obj_pts, obj_rgb, mesh_stats
 
 
+def build_voxel_watertight_mesh(
+    dense_xyz: np.ndarray,
+    dense_rgb: np.ndarray,
+    max_radius_m: float = 0.095,
+    min_y_m: float = 0.004,
+    max_y_m: float = 0.160,
+    voxel_size_m: float = 0.0035,
+) -> Tuple[trimesh.Trimesh, np.ndarray, np.ndarray, Dict[str, Any]]:
+    """
+    Concave / handle-preserving watertight 3D Voxel Surface Mesher:
+    Unlike cylindrical polar slicing, preserves holes, coffee-mug handles, arches,
+    and overhangs while guaranteeing `is_watertight: True`, `is_volume: True`, and
+    an exact flat bottom at `Y = 0.0 mm` for 3D printing.
+    """
+    if len(dense_xyz) == 0:
+        raise RuntimeError("No dense points available for voxel meshing")
+
+    # 1. Level DuckPad plane from outer mat ring
+    r_all = np.hypot(dense_xyz[:, 0], dense_xyz[:, 2])
+    mat_ring = (r_all >= 0.095) & (r_all <= 0.24) & (np.abs(dense_xyz[:, 1]) < 0.025)
+    y_mat_offset = float(np.median(dense_xyz[mat_ring, 1])) if np.sum(mat_ring) >= 50 else 0.0
+    pts_leveled = dense_xyz.copy()
+    pts_leveled[:, 1] -= y_mat_offset
+
+    # 2. Crop object above DuckPad and remove statistical stereo speckle
+    r_xz = np.hypot(pts_leveled[:, 0], pts_leveled[:, 2])
+    mask = (r_xz <= max_radius_m) & (pts_leveled[:, 1] >= min_y_m) & (pts_leveled[:, 1] <= max_y_m)
+    obj_pts = pts_leveled[mask]
+    obj_rgb = dense_rgb[mask]
+    if len(obj_pts) < 80:
+        raise RuntimeError(f"Too few segmented object points for voxel meshing: {len(obj_pts)}")
+
+    tree = cKDTree(obj_pts)
+    k = min(16, len(obj_pts) - 1)
+    dists, _ = tree.query(obj_pts, k=k + 1)
+    mean_d = np.mean(dists[:, 1:], axis=1)
+    thresh = float(np.median(mean_d) + 2.0 * np.std(mean_d))
+    keep = mean_d <= max(thresh, 0.009)
+    obj_pts = obj_pts[keep]
+    obj_rgb = obj_rgb[keep]
+
+    # 3. Voxelize with 2-voxel empty border on all sides
+    mins = obj_pts.min(axis=0)
+    maxs = obj_pts.max(axis=0)
+    mins[1] = 0.0
+    origin = mins - voxel_size_m * 2.0
+    dims = np.ceil((maxs - origin) / voxel_size_m).astype(int) + 3
+    grid = np.zeros(dims, dtype=bool)
+    ijk = np.floor((obj_pts - origin) / voxel_size_m).astype(int)
+    ijk = np.clip(ijk, 1, dims - 2)
+    grid[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+
+    struct = ndimage.generate_binary_structure(3, 1)
+    grid = ndimage.binary_dilation(grid, structure=struct, iterations=1)
+    grid = ndimage.binary_closing(grid, structure=struct, iterations=1)
+    grid = ndimage.binary_fill_holes(grid)
+
+    # Keep largest connected component
+    lbl, n_cc = ndimage.label(grid)
+    if n_cc > 1:
+        sizes = ndimage.sum(grid, lbl, range(1, n_cc + 1))
+        grid = lbl == (int(np.argmax(sizes)) + 1)
+
+    # Anchor base footprint down to exact Y = 0 slice for flat-bottom 3D printability
+    y0_idx = int(round((0.0 - origin[1]) / voxel_size_m))
+    grid[:, :y0_idx, :] = False
+    base_fp = np.any(grid[:, y0_idx : min(grid.shape[1], y0_idx + 3), :], axis=1)
+    grid[:, y0_idx, :] |= base_fp
+
+    # Resolve 2x2 diagonal checkerboard pinches so every mesh edge is strictly 2-manifold
+    for _ in range(4):
+        changed = False
+        for a, b, c in ((0, 1, 2), (0, 2, 1), (1, 2, 0)):
+            g = np.moveaxis(grid, (a, b, c), (0, 1, 2))
+            p1 = g[:-1, :-1] & (~g[1:, :-1]) & (~g[:-1, 1:]) & g[1:, 1:]
+            p2 = (~g[:-1, :-1]) & g[1:, :-1] & g[:-1, 1:] & (~g[1:, 1:])
+            if np.any(p1):
+                g[1:, :-1][p1] = True
+                changed = True
+            if np.any(p2):
+                g[:-1, :-1][p2] = True
+                changed = True
+            grid = np.moveaxis(g, (0, 1, 2), (a, b, c))
+        if not changed:
+            break
+
+    # 4. Extract exterior boundary quads with outward CCW winding
+    nx, ny, nz = grid.shape
+    vert_map: Dict[Tuple[int, int, int], int] = {}
+    verts: List[List[float]] = []
+    faces: List[List[int]] = []
+
+    def _vid(x: int, y: int, z: int) -> int:
+        key = (x, y, z)
+        v = vert_map.get(key)
+        if v is None:
+            v = len(verts)
+            vert_map[key] = v
+            verts.append([
+                float(origin[0] + x * voxel_size_m),
+                float(origin[1] + y * voxel_size_m),
+                float(origin[2] + z * voxel_size_m),
+            ])
+        return v
+
+    dirs = (
+        ((1, 0, 0), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1))),
+        ((-1, 0, 0), ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0))),
+        ((0, 1, 0), ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0))),
+        ((0, -1, 0), ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1))),
+        ((0, 0, 1), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))),
+        ((0, 0, -1), ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0))),
+    )
+    for (dx, dy, dz), corners in dirs:
+        nbr = np.zeros_like(grid)
+        xs = slice(max(0, -dx), nx - max(0, dx))
+        ys = slice(max(0, -dy), ny - max(0, dy))
+        zs = slice(max(0, -dz), nz - max(0, dz))
+        txs = slice(max(0, dx), nx - max(0, -dx))
+        tys = slice(max(0, dy), ny - max(0, -dy))
+        tzs = slice(max(0, dz), nz - max(0, -dz))
+        nbr[xs, ys, zs] = grid[txs, tys, tzs]
+        surf = np.argwhere(grid & (~nbr))
+        for x, y, z in surf:
+            c0 = _vid(int(x) + corners[0][0], int(y) + corners[0][1], int(z) + corners[0][2])
+            c1 = _vid(int(x) + corners[1][0], int(y) + corners[1][1], int(z) + corners[1][2])
+            c2 = _vid(int(x) + corners[2][0], int(y) + corners[2][1], int(z) + corners[2][2])
+            c3 = _vid(int(x) + corners[3][0], int(y) + corners[3][1], int(z) + corners[3][2])
+            faces.append([c0, c1, c2])
+            faces.append([c0, c2, c3])
+
+    verts_arr = np.array(verts, dtype=np.float64)
+    y0_world = float(origin[1] + y0_idx * voxel_size_m)
+    verts_arr[np.abs(verts_arr[:, 1] - y0_world) < 1e-6, 1] = 0.0
+
+    # Sample nearest dense RGB vertex colors
+    obj_tree = cKDTree(obj_pts)
+    _, nn_idx = obj_tree.query(verts_arr, k=1)
+    v_rgba = np.hstack([obj_rgb[nn_idx], np.full((len(verts_arr), 1), 255, dtype=np.uint8)])
+
+    mesh = trimesh.Trimesh(
+        vertices=verts_arr,
+        faces=np.array(faces, dtype=np.int64),
+        vertex_colors=v_rgba,
+        process=True,
+    )
+    trimesh.repair.fix_normals(mesh)
+    trimesh.smoothing.filter_taubin(mesh, lamb=0.42, nu=-0.45, iterations=4)
+    mesh.vertices[mesh.vertices[:, 1] < 0.0015, 1] = 0.0
+
+    extents_mm = (mesh.bounds[1] - mesh.bounds[0]) * 1000.0
+    mesh_stats = {
+        "mesher": "voxel_concave",
+        "is_watertight": bool(mesh.is_watertight),
+        "is_volume": bool(mesh.is_volume),
+        "euler_number": int(mesh.euler_number),
+        "num_vertices": int(len(mesh.vertices)),
+        "num_faces": int(len(mesh.faces)),
+        "volume_cm3": float(abs(mesh.volume) * 1e6),
+        "extents_mm": [round(float(x), 2) for x in extents_mm],
+        "flat_bottom_y_mm": round(float(mesh.bounds[0, 1] * 1000.0), 3),
+        "segmented_object_points": int(len(obj_pts)),
+    }
+    return mesh, obj_pts, obj_rgb, mesh_stats
+
+
 def _export_orbit_result(
     sfm_res,
     frames: Sequence[DuckFrame],
@@ -218,11 +390,18 @@ def _export_orbit_result(
     elapsed_sec: float,
     gt_extents_mm: Optional[Tuple[float, float, float]] = None,
     url_base: str = "/outputs/duckmap/orbit_scan",
+    mesh_mode: str = "polar",
 ) -> Dict[str, Any]:
     """Exports flat-bottom .stl/.glb/.ply meshes and writes the UI JSON summary."""
-    mesh, obj_pts, obj_rgb, mesh_stats = build_flat_bottom_watertight_mesh(
-        sfm_res.dense_xyz, sfm_res.dense_rgb
-    )
+    if mesh_mode == "voxel":
+        mesh, obj_pts, obj_rgb, mesh_stats = build_voxel_watertight_mesh(
+            sfm_res.dense_xyz, sfm_res.dense_rgb
+        )
+    else:
+        mesh, obj_pts, obj_rgb, mesh_stats = build_flat_bottom_watertight_mesh(
+            sfm_res.dense_xyz, sfm_res.dense_rgb
+        )
+        mesh_stats["mesher"] = "polar_slice"
 
     mesh.export(str(out_dir / "duck_scan.stl"))
     mesh.export(str(out_dir / "duck_scan.glb"))
@@ -291,6 +470,7 @@ def run_duck_orbit_scan(
     output_dir: str | Path,
     num_stops: int = 12,
     apply_distortion: bool = True,
+    mesh_mode: str = "polar",
 ) -> Dict[str, Any]:
     """
     Runs Mode 1 end-to-end in MuJoCo:
@@ -326,6 +506,7 @@ def run_duck_orbit_scan(
         geofence_violations=geofence_violations,
         elapsed_sec=float(time.time() - t0),
         gt_extents_mm=(68.0, 92.0, 68.0),
+        mesh_mode=mesh_mode,
     )
 
 
@@ -334,11 +515,18 @@ def run_real_duck_scan(
     output_dir: str | Path,
     intrinsics: Optional[CameraIntrinsics] = None,
     bob_pairs_only: bool = False,
+    camera_rotation_deg: int = 0,
+    max_edge: int = 1400,
+    mesh_mode: str = "polar",
 ) -> Dict[str, Any]:
     """
     Sim-to-Real Mode 1 entry point: ingests real Pi Cam 3 / smartphone photographs of an
     object placed on a printed DuckPad mat (zero ground-truth poses or ToF required) and
     produces a millimeter-grounded watertight flat-bottom `.stl` & `.glb`.
+
+    Automatically applies EXIF orientation transpose, per-board MicroDuck camera rotation
+    (`camera_rotation_deg`), proportional smart downscaling (`max_edge`), and calibrated
+    `camera_profile.json` intrinsics if present.
     """
     t0 = time.time()
     paths = [Path(p) for p in image_paths]
@@ -348,17 +536,19 @@ def run_real_duck_scan(
     out_dir = Path(output_dir)
     undist_dir = out_dir / "undistorted"
     out_dir.mkdir(parents=True, exist_ok=True)
+    profile_path = out_dir.parent / "assets" / "camera_profile.json"
+    saved_profile = intrinsics if intrinsics is not None else load_camera_profile(profile_path)
 
     frames: List[DuckFrame] = []
     for idx, p in enumerate(paths):
-        bgr = cv2.imread(str(p), cv2.IMREAD_COLOR)
-        if bgr is None:
-            raise ValueError(f"Could not decode image: {p}")
-        intr = (
-            intrinsics
-            if intrinsics is not None
-            else estimate_intrinsics_from_image(str(p), int(bgr.shape[1]), int(bgr.shape[0]))
+        bgr, _ = load_oriented_image_bgr(
+            p, camera_rotation_deg=camera_rotation_deg, max_edge=max_edge
         )
+        h, w = int(bgr.shape[0]), int(bgr.shape[1])
+        if saved_profile is not None:
+            intr = scale_intrinsics(saved_profile, w, h)
+        else:
+            intr = estimate_intrinsics_from_image(str(p), w, h)
         frames.append(
             DuckFrame(
                 frame_id=idx,
@@ -383,4 +573,5 @@ def run_real_duck_scan(
         geofence_violations=geofence_violations,
         elapsed_sec=float(time.time() - t0),
         gt_extents_mm=None,
+        mesh_mode=mesh_mode,
     )

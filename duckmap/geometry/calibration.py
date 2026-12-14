@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import math
-from typing import Tuple, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from PIL.ExifTags import TAGS
 
 # Assuming the schema is available in the environment or provided via the prompt context.
@@ -293,3 +295,179 @@ def project_points(
     pts_distorted = distort_points_brown_conrady(pts_undist, intr)
     
     return pts_distorted, depths
+
+
+def load_oriented_image_bgr(
+    image_path: str | Path,
+    camera_rotation_deg: int = 0,
+    max_edge: int = 1400,
+) -> Tuple[np.ndarray, float]:
+    """
+    Loads an image with full EXIF orientation transpose (`PIL.ImageOps.exif_transpose`),
+    applies an optional per-board MicroDuck camera rotation (0, 90, 180, or 270 deg CW,
+    per upstream `pollen-robotics/microduck` commit 4ff91ff), and downscales oversized
+    smartphone photos cleanly to `max_edge` while preserving aspect ratio.
+
+    Returns `(image_bgr, scale_factor)` where `scale_factor = new_w / orig_w`.
+    """
+    rot = int(camera_rotation_deg) % 360
+    if rot not in (0, 90, 180, 270):
+        raise ValueError(f"camera_rotation_deg must be one of 0, 90, 180, 270; got {camera_rotation_deg}")
+
+    with Image.open(image_path) as pil_im:
+        pil_im = ImageOps.exif_transpose(pil_im)
+        rgb = np.asarray(pil_im.convert("RGB"), dtype=np.uint8)
+
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    if rot == 90:
+        bgr = cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
+    elif rot == 180:
+        bgr = cv2.rotate(bgr, cv2.ROTATE_180)
+    elif rot == 270:
+        bgr = cv2.rotate(bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
+
+    h, w = bgr.shape[:2]
+    scale = 1.0
+    if max_edge > 0 and max(w, h) > max_edge:
+        scale = float(max_edge) / float(max(w, h))
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
+        bgr = cv2.resize(bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    return bgr, scale
+
+
+def scale_intrinsics(intr: CameraIntrinsics, new_w: int, new_h: int) -> CameraIntrinsics:
+    """Proportionally scales `CameraIntrinsics` to a new image resolution."""
+    if intr.width == new_w and intr.height == new_h:
+        return intr
+    sx = float(new_w) / max(float(intr.width), 1.0)
+    sy = float(new_h) / max(float(intr.height), 1.0)
+    return CameraIntrinsics(
+        width=int(new_w),
+        height=int(new_h),
+        fx=float(intr.fx * sx),
+        fy=float(intr.fy * sy),
+        cx=float(intr.cx * sx),
+        cy=float(intr.cy * sy),
+        k1=float(intr.k1),
+        k2=float(intr.k2),
+        p1=float(intr.p1),
+        p2=float(intr.p2),
+        focal_source=intr.focal_source,
+    )
+
+
+def save_camera_profile(intr: CameraIntrinsics, profile_path: str | Path, extra: Optional[Dict[str, Any]] = None) -> Path:
+    """Persists calibrated camera intrinsics to a local JSON profile."""
+    p = Path(profile_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    payload = intr.to_dict()
+    if extra:
+        payload.update(extra)
+    p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return p
+
+
+def load_camera_profile(profile_path: str | Path) -> Optional[CameraIntrinsics]:
+    """Loads a previously saved camera profile JSON if present and valid."""
+    p = Path(profile_path)
+    if not p.exists():
+        return None
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return CameraIntrinsics(
+        width=int(data["width"]),
+        height=int(data["height"]),
+        fx=float(data["fx"]),
+        fy=float(data["fy"]),
+        cx=float(data["cx"]),
+        cy=float(data["cy"]),
+        k1=float(data.get("k1", 0.0)),
+        k2=float(data.get("k2", 0.0)),
+        p1=float(data.get("p1", 0.0)),
+        p2=float(data.get("p2", 0.0)),
+        focal_source=str(data.get("focal_source", "duckpad_calibrated")),
+    )
+
+
+def calibrate_camera_from_duckpad_images(
+    image_paths: Sequence[str | Path],
+    camera_rotation_deg: int = 0,
+    max_edge: int = 1400,
+    profile_out: Optional[str | Path] = None,
+) -> Dict[str, Any]:
+    """
+    Calibrates a physical MicroDuck (Pi Cam 3 / USB) or smartphone camera's exact
+    `(fx, fy, cx, cy, k1, k2, p1, p2)` directly from 4+ photos of a printed DuckPad mat
+    using OpenCV planar calibration against exact millimeter ArUco marker corners.
+    """
+    from duckmap.duckpad import detect_duckpad_aruco, get_marker_corners_3d_yup
+
+    obj_views: List[np.ndarray] = []
+    img_views: List[np.ndarray] = []
+    img_size: Optional[Tuple[int, int]] = None
+    markers_per_view: List[int] = []
+
+    for p in image_paths:
+        bgr, _ = load_oriented_image_bgr(p, camera_rotation_deg=camera_rotation_deg, max_edge=max_edge)
+        h, w = bgr.shape[:2]
+        if img_size is None:
+            img_size = (w, h)
+        elif img_size != (w, h):
+            bgr = cv2.resize(bgr, img_size, interpolation=cv2.INTER_AREA)
+
+        detected = detect_duckpad_aruco(bgr)
+        if len(detected) < 2:
+            continue
+        obj_pts = []
+        img_pts = []
+        for mid, corners_2d in detected.items():
+            # OpenCV planar calibration expects Z=0 plane: map DuckPad (X, 0, Z) -> (X, Z, 0)
+            c3d = get_marker_corners_3d_yup(mid)
+            planar = np.column_stack([c3d[:, 0], c3d[:, 2], np.zeros(4, dtype=np.float32)]).astype(np.float32)
+            obj_pts.append(planar)
+            img_pts.append(corners_2d.astype(np.float32))
+        obj_views.append(np.vstack(obj_pts))
+        img_views.append(np.vstack(img_pts))
+        markers_per_view.append(len(detected))
+
+    if len(obj_views) < 4 or img_size is None:
+        raise ValueError(
+            f"DuckPad camera calibration requires >= 4 frames with >= 2 visible ArUco markers; "
+            f"found {len(obj_views)} usable views."
+        )
+
+    w, h = img_size
+    init_f = 0.9 * max(w, h)
+    K_init = np.array([[init_f, 0.0, w * 0.5], [0.0, init_f, h * 0.5], [0.0, 0.0, 1.0]], dtype=np.float64)
+    flags = cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_K3
+    rms, K_cal, dist_cal, _, _ = cv2.calibrateCamera(
+        obj_views, img_views, (w, h), K_init, np.zeros((5, 1), dtype=np.float64), flags=flags
+    )
+    d = dist_cal.ravel()
+    intr = CameraIntrinsics(
+        width=w,
+        height=h,
+        fx=float(K_cal[0, 0]),
+        fy=float(K_cal[1, 1]),
+        cx=float(K_cal[0, 2]),
+        cy=float(K_cal[1, 2]),
+        k1=float(d[0]) if len(d) > 0 else 0.0,
+        k2=float(d[1]) if len(d) > 1 else 0.0,
+        p1=float(d[2]) if len(d) > 2 else 0.0,
+        p2=float(d[3]) if len(d) > 3 else 0.0,
+        focal_source="duckpad_calibrated",
+    )
+    meta = {
+        "reproj_rmse_px": round(float(rms), 4),
+        "num_views_used": len(obj_views),
+        "camera_rotation_deg": int(camera_rotation_deg) % 360,
+        "mean_markers_per_view": round(float(np.mean(markers_per_view)), 2),
+    }
+    if profile_out is not None:
+        save_camera_profile(intr, profile_out, extra=meta)
+
+    return {
+        "intrinsics": intr.to_dict(),
+        **meta,
+        "profile_saved": str(profile_out) if profile_out is not None else None,
+    }

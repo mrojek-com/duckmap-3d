@@ -35,7 +35,7 @@ from duckmap.geometry.schemas import CameraPose, PairMatch
 from duckmap.duckpad import DUCKPAD_DEPTH_M, DUCKPAD_WIDTH_M
 from duckmap.sfm_core import run_locked_k_metric_sfm
 from duckmap.sim_world import MuJoCoDuckDeskSim
-from duckmap.visual_gps import DuckGPSLocalizer
+from duckmap.visual_gps import CHARGING_DOCK_XZ, DuckGPSLocalizer
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -595,9 +595,27 @@ def query_spatial_memory(memory_objects: List[Dict[str, Any]], query: str) -> Di
         }
 
     top = matches[0][1]
-    cx, _, cz = top["centroid_m"]
+    cx, cy, cz = top["centroid_m"]
     side_x = "right" if cx > 0.03 else ("left" if cx < -0.03 else "center")
     side_z = "front" if cz > 0.03 else ("back" if cz < -0.03 else "middle")
+
+    # Upstream `pollen-robotics/microduck` v0.24.2 (PR #683) trigger-time `robot.do` target command
+    yaw_rad = math.radians(float(top["dock_look_at_deg"]["yaw"]))
+    pitch_rad = math.radians(float(top["dock_look_at_deg"]["pitch"]))
+    dist_m = float(math.hypot(cx - CHARGING_DOCK_XZ[0], cz - CHARGING_DOCK_XZ[1]))
+    vx_cmd = round(max(-0.30, min(0.45, dist_m * 0.5)), 3)
+    vyaw_cmd = round(max(-1.20, min(1.20, yaw_rad)), 3)
+    robot_do_cmd = {
+        "op": "robot.do",
+        "skill": "ground_pick",
+        "protocol_ref": "pollen-robotics/microduck v0.24.2 (PR #683)",
+        "target_duckpad_m": [round(float(cx), 4), round(float(cy), 4), round(float(cz), 4)],
+        "command": {
+            "twist": [vx_cmd, 0.0, vyaw_cmd],
+            "head": [round(max(-0.8, min(0.8, pitch_rad)), 3), 0.0, round(max(-1.0, min(1.0, yaw_rad)), 3), 0.0],
+        },
+    }
+
     return {
         "found": True,
         "query": query,
@@ -607,5 +625,6 @@ def query_spatial_memory(memory_objects: List[Dict[str, Any]], query: str) -> Di
             f"Dock head look-at: yaw {top['dock_look_at_deg']['yaw']:+.1f}°, pitch {top['dock_look_at_deg']['pitch']:+.1f}°."
         ),
         "best_match": top,
+        "robot_do": robot_do_cmd,
         "matches": [m[1] for m in matches],
     }

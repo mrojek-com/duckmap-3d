@@ -270,6 +270,15 @@ class DuckMapStudio {
                     return;
                 }
                 document.getElementById('mem-answer').textContent = data.answer || 'No match.';
+                const rdoEl = document.getElementById('mem-robot-do');
+                if (rdoEl) {
+                    if (data.found && data.robot_do) {
+                        rdoEl.textContent = JSON.stringify(data.robot_do, null, 2);
+                        rdoEl.style.display = 'block';
+                    } else {
+                        rdoEl.style.display = 'none';
+                    }
+                }
                 if (data.found && data.best_match) {
                     this.highlightMemoryObject(data.best_match);
                 }
@@ -313,9 +322,10 @@ class DuckMapStudio {
         // Re-run triggers (always guarded with try/finally so spinner never locks up)
         document.getElementById('btn-rerun-orbit').addEventListener('click', async () => {
             setToast('orbit-error-toast', '');
-            this.showLoading(true, 'Running 24-frame Stop-Bob-Snap Duck-Orbit + Watertight STL...');
+            const meshMode = document.getElementById('sel-mesh-mode')?.value || 'polar';
+            this.showLoading(true, `Running 24-frame Stop-Bob-Snap Duck-Orbit (${meshMode} mesher)...`);
             try {
-                const res = await fetch('/api/duckmap/run/orbit', { method: 'POST' });
+                const res = await fetch(`/api/duckmap/run/orbit?mesh_mode=${encodeURIComponent(meshMode)}`, { method: 'POST' });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || `HTTP ${res.status}`);
@@ -338,11 +348,15 @@ class DuckMapStudio {
                 setToast('orbit-error-toast', 'Please select at least 4 overlapping JPG/PNG photos of the DuckPad.');
                 return;
             }
+            const meshMode = document.getElementById('sel-mesh-mode')?.value || 'polar';
+            const camRot = document.getElementById('sel-cam-rot')?.value || '0';
             setToast('orbit-error-toast', '');
-            this.showLoading(true, `Reconstructing watertight 3D mesh from ${files.length} real desk photos...`);
+            this.showLoading(true, `Reconstructing watertight ${meshMode} 3D mesh from ${files.length} real photos...`);
             try {
                 const form = new FormData();
                 files.forEach(f => form.append('files', f));
+                form.append('mesh_mode', meshMode);
+                form.append('camera_rotation_deg', camRot);
                 const res = await fetch('/api/duckmap/scan/real', { method: 'POST', body: form });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
@@ -351,6 +365,83 @@ class DuckMapStudio {
                 await this.loadData();
             } catch (err) {
                 setToast('orbit-error-toast', `Real photo scan failed: ${err.message}`);
+            } finally {
+                this.showLoading(false);
+            }
+        });
+
+        // Calibrate physical MicroDuck / smartphone lens from 4+ DuckPad photos
+        const calInput = document.getElementById('input-cal-photos');
+        document.getElementById('btn-calibrate-cam')?.addEventListener('click', () => calInput.click());
+        calInput?.addEventListener('change', async () => {
+            const files = Array.from(calInput.files || []);
+            calInput.value = '';
+            if (files.length < 4) {
+                setToast('orbit-error-toast', 'Select at least 4 DuckPad photos for camera lens calibration.');
+                return;
+            }
+            const camRot = document.getElementById('sel-cam-rot')?.value || '0';
+            setToast('orbit-error-toast', '');
+            this.showLoading(true, `Calibrating camera intrinsics across ${files.length} DuckPad views...`);
+            try {
+                const form = new FormData();
+                files.forEach(f => form.append('files', f));
+                form.append('camera_rotation_deg', camRot);
+                const res = await fetch('/api/duckmap/calibrate', { method: 'POST', body: form });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                const box = document.getElementById('cal-status-box');
+                if (box) {
+                    box.style.color = '#6ee7b7';
+                    box.textContent = `✓ Lens calibrated (${data.num_views_used} views, RMSE ${data.reproj_rmse_px} px, fx=${data.intrinsics.fx.toFixed(1)})`;
+                }
+            } catch (err) {
+                setToast('orbit-error-toast', `Camera calibration failed: ${err.message}`);
+            } finally {
+                this.showLoading(false);
+            }
+        });
+
+        // Mode 2 Live Single-Frame Duck GPS Localizer
+        const gpsInput = document.getElementById('input-gps-photo');
+        document.getElementById('btn-gps-localize')?.addEventListener('click', () => gpsInput.click());
+        gpsInput?.addEventListener('change', async () => {
+            const file = (gpsInput.files || [])[0];
+            gpsInput.value = '';
+            if (!file) return;
+            const camRot = document.getElementById('sel-cam-rot')?.value || '0';
+            const outBox = document.getElementById('gps-live-result');
+            this.showLoading(true, 'Running live single-frame Duck GPS PnP...');
+            try {
+                const form = new FormData();
+                form.append('file', file);
+                form.append('camera_rotation_deg', camRot);
+                const res = await fetch('/api/duckmap/gps/localize', { method: 'POST', body: form });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                if (outBox) {
+                    outBox.style.display = 'block';
+                    if (data.success) {
+                        const [x, y, z] = data.center_xyz_m;
+                        outBox.style.color = data.geofence_safe ? '#6ee7b7' : '#fca5a5';
+                        outBox.textContent =
+                            `GPS LOCK (${data.latency_ms} ms · ${data.num_aruco_markers} ArUco · ${data.focal_source}): ` +
+                            `X=${(x*100).toFixed(1)}cm, Y=${(y*100).toFixed(1)}cm, Z=${(z*100).toFixed(1)}cm | ` +
+                            `Yaw ${data.yaw_deg}° | Geofence: ${data.geofence_safe ? 'SAFE' : 'CLIFF ALERT'} (${data.geofence_clearance_mm} mm) | ` +
+                            `Dock: ${data.dock_distance_cm} cm @ ${data.dock_bearing_deg}°`;
+                        this.duckBot.position.set(x, 0, z);
+                        this.duckBot.rotation.y = (data.yaw_deg * Math.PI) / 180;
+                    } else {
+                        outBox.style.color = '#fca5a5';
+                        outBox.textContent = data.error || 'No DuckPad markers detected.';
+                    }
+                }
+            } catch (err) {
+                if (outBox) {
+                    outBox.style.display = 'block';
+                    outBox.style.color = '#fca5a5';
+                    outBox.textContent = `Live GPS failed: ${err.message}`;
+                }
             } finally {
                 this.showLoading(false);
             }

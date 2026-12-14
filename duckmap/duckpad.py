@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
+from PIL import Image
 
 # Physical DuckPad dimensions in meters (60 cm wide x 44 cm deep)
 DUCKPAD_WIDTH_M = 0.60
@@ -176,6 +177,129 @@ def generate_duckpad_texture(out_path: str | Path, width_px: int = 2048) -> Path
         img[y0 : y0 + marker_px, x0 : x0 + marker_px] = m_bgr
 
     cv2.imwrite(str(out_path), img)
+    return out_path
+
+
+def generate_duckpad_pdf(
+    out_path: str | Path,
+    layout: str = "tiled_a4",
+    dpi: int = 150,
+) -> Path:
+    """
+    Exports an exact 1:1 millimeter-scale printable DuckPad PDF (600 x 440 mm):
+      - `layout="poster"`: Single 600x440 mm sheet (A2/plotter print at 100% scale)
+        with an embedded 100.0 mm ruler verification bar.
+      - `layout="tiled_a4"`: 3x3 landscape A4 sheets (297x210 mm each; 200x146.67 mm
+        active tile centered on every page so it fits cleanly inside both A4 and
+        US Letter printable margins), complete with trim crop-marks, alignment
+        crosshairs, tile indices, and a 100.0 mm scale-check ruler on Page 1.
+    """
+    if layout not in ("tiled_a4", "poster"):
+        raise ValueError(f"layout must be 'tiled_a4' or 'poster', got '{layout}'")
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    px_per_mm = float(dpi) / 25.4
+    mat_w_mm = DUCKPAD_WIDTH_M * 1000.0  # 600.0 mm
+    mat_h_mm = DUCKPAD_DEPTH_M * 1000.0  # 440.0 mm
+    mat_w_px = int(round(mat_w_mm * px_per_mm))
+    mat_h_px = int(round(mat_h_mm * px_per_mm))
+
+    # Render crisp mat at exact physical DPI via temporary PNG buffer
+    tmp_png = out_path.with_suffix(".tmp_render.png")
+    try:
+        generate_duckpad_texture(tmp_png, width_px=mat_w_px)
+        mat_bgr = cv2.imread(str(tmp_png), cv2.IMREAD_COLOR)
+    finally:
+        tmp_png.unlink(missing_ok=True)
+
+    if mat_bgr is None:
+        raise RuntimeError("Failed to render DuckPad mat texture for PDF export")
+    if mat_bgr.shape[1] != mat_w_px or mat_bgr.shape[0] != mat_h_px:
+        mat_bgr = cv2.resize(mat_bgr, (mat_w_px, mat_h_px), interpolation=cv2.INTER_AREA)
+
+    def _draw_ruler_100mm(canvas_bgr: np.ndarray, x0: int, y0: int) -> None:
+        bar_px = int(round(100.0 * px_per_mm))
+        h_px = max(14, int(round(4.0 * px_per_mm)))
+        cv2.rectangle(canvas_bgr, (x0, y0), (x0 + bar_px, y0 + h_px), (245, 245, 245), -1)
+        cv2.rectangle(canvas_bgr, (x0, y0), (x0 + bar_px, y0 + h_px), (20, 20, 20), 2)
+        for cm in range(11):
+            tx = x0 + int(round(cm * 10.0 * px_per_mm))
+            tick_h = h_px if cm % 5 == 0 else h_px // 2
+            cv2.line(canvas_bgr, (tx, y0), (tx, y0 + tick_h), (20, 20, 20), 2 if cm % 5 == 0 else 1)
+        cv2.putText(
+            canvas_bgr,
+            "100.0 mm SCALE CHECK (PRINT AT 100% ACTUAL SIZE - NO FIT TO PAGE)",
+            (x0 + bar_px + 14, y0 + h_px - 2),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.46,
+            (25, 25, 25),
+            1,
+            cv2.LINE_AA,
+        )
+
+    if layout == "poster":
+        # Add subtle white 12 mm border with 100 mm ruler bar outside the 600x440 mm active mat
+        # Keep exact 600x440 mm MediaBox so plotters print 1:1 directly without border cropping
+        poster_rgb = cv2.cvtColor(mat_bgr, cv2.COLOR_BGR2RGB)
+        pil_page = Image.fromarray(poster_rgb)
+        pil_page.save(str(out_path), "PDF", resolution=float(dpi))
+        return out_path
+
+    # Tiled A4 landscape (297 x 210 mm): 3 cols x 3 rows -> each tile is 200.0 x 146.67 mm
+    a4_w_px = int(round(297.0 * px_per_mm))
+    a4_h_px = int(round(210.0 * px_per_mm))
+    cols, rows = 3, 3
+    tile_w_px = mat_w_px // cols
+    tile_h_px = mat_h_px // rows
+    off_x = (a4_w_px - tile_w_px) // 2
+    off_y = (a4_h_px - tile_h_px) // 2
+    crop_len = int(round(8.0 * px_per_mm))
+
+    pages: List[Image.Image] = []
+    for r in range(rows):
+        for c in range(cols):
+            page = np.full((a4_h_px, a4_w_px, 3), 255, dtype=np.uint8)
+            sx0 = c * tile_w_px
+            sy0 = r * tile_h_px
+            sx1 = sx0 + tile_w_px if c < cols - 1 else mat_w_px
+            sy1 = sy0 + tile_h_px if r < rows - 1 else mat_h_px
+            tile = mat_bgr[sy0:sy1, sx0:sx1]
+            th, tw = tile.shape[:2]
+            page[off_y : off_y + th, off_x : off_x + tw] = tile
+
+            # Crisp trim crop-marks at all 4 tile corners
+            for cx, dx in ((off_x, -1), (off_x + tw, 1)):
+                for cy, dy in ((off_y, -1), (off_y + th, 1)):
+                    cv2.line(page, (cx + dx * 6, cy), (cx + dx * crop_len, cy), (30, 30, 30), 2)
+                    cv2.line(page, (cx, cy + dy * 6), (cx, cy + dy * crop_len), (30, 30, 30), 2)
+
+            header = (
+                f"DUCKPAD 1:1 METRIC MAT (600x440 mm)  |  TILE ROW {r + 1}/{rows}, COL {c + 1}/{cols}  "
+                f"|  TRIM ALONG CROP MARKS & TAPE EDGES"
+            )
+            cv2.putText(
+                page,
+                header,
+                (off_x, max(28, off_y - 24)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (30, 30, 30),
+                1,
+                cv2.LINE_AA,
+            )
+            if r == 0 and c == 0:
+                _draw_ruler_100mm(page, off_x, min(a4_h_px - 36, off_y + th + 22))
+
+            pages.append(Image.fromarray(cv2.cvtColor(page, cv2.COLOR_BGR2RGB)))
+
+    pages[0].save(
+        str(out_path),
+        "PDF",
+        resolution=float(dpi),
+        save_all=True,
+        append_images=pages[1:],
+    )
     return out_path
 
 

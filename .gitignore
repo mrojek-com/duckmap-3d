@@ -43,6 +43,7 @@ build/
 # --- Node / Browser / Telemetry ---
 node_modules/
 *.log
+MUJOCO_LOG.TXT
 chrome-profile*/
 userdata*/
 *.har

@@ -17,10 +17,17 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from duckmap.geometry.calibration import (
+    estimate_intrinsics_from_image,
+    load_camera_profile,
+    load_oriented_image_bgr,
+    scale_intrinsics,
+)
 from duckmap.geometry.features import extract_rootsift
 from duckmap.geometry.schemas import CameraIntrinsics, CameraPose, Track3D
 from duckmap.duckpad import (
     detect_duckpad_aruco,
+    estimate_camera_pose_from_duckpad,
     get_marker_corners_3d_yup,
     is_inside_geofence,
 )
@@ -268,3 +275,69 @@ class DuckGPSLocalizer:
             dock_distance_cm=dock_dist_cm,
             dock_bearing_deg=dock_bearing,
         )
+
+
+def localize_single_photo_on_duckpad(
+    image_path: str,
+    camera_rotation_deg: int = 0,
+    max_edge: int = 1400,
+    profile_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Standalone real-time single-frame 6-DOF Duck GPS localizer for a real physical
+    MicroDuck / smartphone photo taken on a printed DuckPad mat (solves directly
+    from visible DuckPad ArUco landmarks + calibrated camera intrinsics).
+    """
+    t0 = time.perf_counter()
+    bgr, _ = load_oriented_image_bgr(
+        image_path, camera_rotation_deg=camera_rotation_deg, max_edge=max_edge
+    )
+    h, w = int(bgr.shape[0]), int(bgr.shape[1])
+    saved = load_camera_profile(profile_path) if profile_path else None
+    intr = (
+        scale_intrinsics(saved, w, h)
+        if saved is not None
+        else estimate_intrinsics_from_image(image_path, w, h)
+    )
+
+    res = estimate_camera_pose_from_duckpad(bgr, intr.K(), intr.dist_coeffs())
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+    if res is None:
+        return {
+            "success": False,
+            "latency_ms": round(latency_ms, 2),
+            "focal_source": intr.focal_source,
+            "error": "No valid DuckPad ArUco markers detected (ensure >=1 mat corner marker is visible).",
+        }
+
+    R, t, reproj_px, n_markers = res
+    center = (-R.T @ t.reshape(3, 1)).ravel()
+    yaw_deg, pitch_deg, roll_deg = _rotation_to_ypr_deg(R)
+    safe, clearance_m = is_inside_geofence(float(center[0]), float(center[2]))
+    to_dock = CHARGING_DOCK_XZ - np.array([center[0], center[2]], dtype=np.float64)
+    dock_dist_cm = float(np.linalg.norm(to_dock) * 100.0)
+    dock_angle_world = math.degrees(math.atan2(float(to_dock[0]), float(to_dock[1])))
+    dock_bearing_deg = ((dock_angle_world - yaw_deg + 180.0) % 360.0) - 180.0
+
+    loc = LocalizationResult(
+        success=True,
+        latency_ms=latency_ms,
+        center_xyz_m=center,
+        R=R,
+        t=t,
+        yaw_deg=yaw_deg,
+        pitch_deg=pitch_deg,
+        roll_deg=roll_deg,
+        reproj_err_px=reproj_px,
+        num_sift_inliers=0,
+        num_aruco_markers=n_markers,
+        geofence_safe=safe,
+        geofence_clearance_mm=clearance_m * 1000.0,
+        dock_distance_cm=dock_dist_cm,
+        dock_bearing_deg=dock_bearing_deg,
+    )
+    out = loc.to_dict()
+    out["focal_source"] = intr.focal_source
+    out["image_size"] = [w, h]
+    out["camera_rotation_deg"] = int(camera_rotation_deg) % 360
+    return out
